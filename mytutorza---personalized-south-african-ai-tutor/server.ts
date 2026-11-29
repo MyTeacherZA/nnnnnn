@@ -25,6 +25,7 @@ import {
 import { selectSourceChunksWithScore, isPossiblyOffTopic, detectStruggleSignal } from './serverTutoringContext';
 import { searchWeb, detectNeedsWeb, webSearchConfigured } from './serverWebSearch';
 import { usResearchDomainsFor, buildUsStandardsNotes } from './serverUsStandardsNotes';
+import { embedTexts, embedOne, voyageConfigured, voyageModel } from './serverEmbeddings';
 import { createHash } from 'crypto';
 import {
   pickFiles as pickCapsFiles,
@@ -683,6 +684,7 @@ app.get('/api/health', (req: Request, res: Response) => {
     webSearchConfigured: webSearchConfigured(),
     deepseekConfigured: !!DEEPSEEK_API_KEY,
     grokConfigured: !!GROK_API_KEY,
+    voyageConfigured: voyageConfigured(),
     buildId: BUILD_ID,
   });
 });
@@ -1053,11 +1055,28 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
     //    C. otherwise: the locked topic + curriculum + training data only
     // -----------------------------------------------------------------
     const sourceQuery = `${cleanTopic} ${cleanMessage}`;
-    const sourceChunks = sessionSource
-      ? selectSourceChunksWithScore(String(sessionSource.text || ''), sourceQuery)
-      : { text: '', bestScore: 0, coverageCount: 0 };
-    const sourceCoverage = sessionSource ? sourceChunks.bestScore : 0;
-    const sourceText = sourceChunks.text;
+    let sourceText = '';
+    let sourceCoverage = 0;
+    let sourceChunks: { text: string; bestScore: number; coverageCount: number } = { text: '', bestScore: 0, coverageCount: 0 };
+    if (sessionSource) {
+      // Prefer semantic retrieval (Voyage + pgvector) when available; fall
+      // back to lexical chunking otherwise.
+      const vecChunks = voyageConfigured()
+        ? await retrieveDocumentChunks(email, cleanSubject, sourceQuery, 8)
+        : [];
+      const filteredVec = sessionSource.name
+        ? vecChunks.filter((c) => c.document_name === sessionSource.name)
+        : vecChunks;
+      const chosenVec = filteredVec.length ? filteredVec : vecChunks;
+      if (chosenVec.length) {
+        sourceText = chosenVec.map((c) => c.content).join('\n\n[...]\n\n');
+        sourceCoverage = Math.max(1, Math.round((chosenVec[0]?.similarity || 0) * 10));
+      } else {
+        sourceChunks = selectSourceChunksWithScore(String(sessionSource.text || ''), sourceQuery);
+        sourceText = sourceChunks.text;
+        sourceCoverage = sourceChunks.bestScore;
+      }
+    }
 
     let webSnippets: { title: string; url: string; snippet: string }[] | null = null;
     const wantsWeb =
@@ -1421,6 +1440,10 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
       tableOfContents,
     });
 
+    if (!storedSource?.deduped) {
+      void storeDocumentChunks(email, storedSource?.id || null, fileName, String(subject || '').trim(), String(grade || '').trim(), text);
+    }
+
     await setCache(
       sourceKey,
       {
@@ -1534,6 +1557,9 @@ app.post('/api/documents/ingest', async (req: Request, res: Response) => {
     const contentHash = createHash('sha256').update(text).digest('hex');
     const sourceKey = `document:${contentHash.slice(0, 32)}`;
     const stored = await saveTutoringSource({ email, name: fileName, subject: String(subject || '').trim(), grade: String(grade || '').trim(), topic: String(topic || '').trim(), text, contentHash, tableOfContents });
+    if (!stored?.deduped) {
+      void storeDocumentChunks(email, stored?.id || null, fileName, String(subject || '').trim(), String(grade || '').trim(), text);
+    }
     await setCache(sourceKey, { id: stored?.id || null, name: fileName, docType: String(docType || 'general').trim(), subject: String(subject || '').trim(), grade: String(grade || '').trim(), country: String(country || 'US').trim(), state: String(state || '').trim(), nation: String(nation || '').trim(), tableOfContents, chars: text.length, ingestedAt: new Date().toISOString() }, 60 * 60 * 24 * 7);
     return res.json({ name: fileName, documentId: stored?.id || null, sourceKey, text, tableOfContents, chars: text.length, persisted: Boolean(stored?.id) });
   } catch (err: any) {
@@ -2412,6 +2438,112 @@ async function saveTutoringSource(input: {
   } catch (err: any) {
     console.warn('Tutoring source save failed:', err?.message || err);
     return { id: null, deduped: false };
+  }
+}
+
+function chunkTextForRag(text: string, maxChars: number = 1000): string[] {
+  const clean = String(text || '').trim();
+  if (!clean) return [];
+  const pages = clean.split(/\\f/);
+  const chunks: string[] = [];
+  for (let pi = 0; pi < pages.length; pi++) {
+    const pageText = pages[pi].trim();
+    if (!pageText) continue;
+    const pageLabel = pages.length > 1 ? `[Page ${pi + 1}] ` : '';
+    // Split into paragraphs; accumulate up to maxChars.
+    const paragraphs = pageText.split(/\\n\\s*\\n/).map((p) => p.trim()).filter(Boolean);
+    let acc = '';
+    for (const para of paragraphs) {
+      if (acc && acc.length + para.length + 2 > maxChars) {
+        chunks.push(`${pageLabel}${acc.trim()}`);
+        acc = para;
+      } else {
+        acc = acc ? `${acc}\n\n${para}` : para;
+      }
+    }
+    if (acc.trim()) chunks.push(`${pageLabel}${acc.trim()}`);
+  }
+  // Fallback: if no paragraph breaks, slide a window.
+  if (chunks.length === 0) {
+    for (let i = 0; i < clean.length; i += maxChars - 150) {
+      chunks.push(clean.slice(i, i + maxChars));
+      if (i + maxChars >= clean.length) break;
+    }
+  }
+  return chunks.filter((c) => c.trim().length > 40);
+}
+
+async function storeDocumentChunks(
+  email: string,
+  documentId: string | null,
+  documentName: string,
+  subject: string,
+  grade: string,
+  text: string,
+): Promise<void> {
+  if (!voyageConfigured()) return;
+  const client = getServiceSupabaseClient();
+  if (!client || !email) return;
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) return;
+    const chunks = chunkTextForRag(text, 1000);
+    if (chunks.length === 0) return;
+    const embeddings = await embedTexts(chunks);
+    if (!embeddings) return;
+    // Remove old chunks for this document (re-ingest safety).
+    if (documentId) {
+      await client.from('document_chunks').delete().eq('document_id', documentId);
+    }
+    const rows = chunks.map((content, idx) => ({
+      user_id: profile.id,
+      document_id: documentId,
+      document_name: documentName,
+      subject: subject || '',
+      grade: grade || '',
+      chunk_index: idx,
+      content,
+      embedding: embeddings[idx],
+    }));
+    // Insert in batches to avoid payload limits.
+    for (let i = 0; i < rows.length; i += 50) {
+      const { error } = await client.from('document_chunks').insert(rows.slice(i, i + 50));
+      if (error) console.warn('document_chunks insert error:', error.message);
+    }
+  } catch (err: any) {
+    console.warn('storeDocumentChunks failed:', err?.message || err);
+  }
+}
+
+async function retrieveDocumentChunks(
+  email: string,
+  subject: string,
+  query: string,
+  k: number = 8,
+): Promise<Array<{ document_name: string; content: string; similarity: number }>> {
+  if (!voyageConfigured()) return [];
+  const client = getServiceSupabaseClient();
+  if (!client || !email) return [];
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) return [];
+    const qEmb = await embedOne(query);
+    if (!qEmb) return [];
+    const { data, error } = await client.rpc('match_document_chunks', {
+      query_embedding: qEmb,
+      match_count: k,
+      p_user_id: profile.id,
+      p_subject: subject || null,
+    });
+    if (error || !Array.isArray(data)) return [];
+    return (data as any[]).map((r) => ({
+      document_name: String(r.document_name || 'document'),
+      content: String(r.content || ''),
+      similarity: Number(r.similarity || 0),
+    }));
+  } catch (err: any) {
+    console.warn('retrieveDocumentChunks failed:', err?.message || err);
+    return [];
   }
 }
 
