@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Send,
@@ -51,7 +51,7 @@ export const TutoringAgentTab: React.FC = () => {
       agent: 'tutoring',
       text: `${greeting} ${student?.fullName || 'Student'}! I am your own private tutor for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}.
 
-I am here to guide you — never just hand you the answer — and we will figure things out together.
+I am here to guide you â€” never just hand you the answer â€” and we will figure things out together.
 
 Which ${openingTopic} shall we tackle first? Or is there something you have been wondering about?`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -64,11 +64,39 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
   const [askMode, setAskMode] = useState(false);
   const [teachMode, setTeachMode] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryDocs, setLibraryDocs] = useState<Array<{ id: string; name: string; subject?: string; grade?: string; chars?: number; updatedAt?: string }>>([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [librarySearch, setLibrarySearch] = useState('');
   const [sessions, setSessions] = useState<TutoringSessionRecord[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionSearch, setSessionSearch] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!libraryOpen) return;
+    let cancelled = false;
+    setLibraryLoading(true);
+    const params = new URLSearchParams({ email: student?.email || '' });
+    if (activeSubject?.name) params.set('subject', activeSubject.name);
+    if (student?.grade) params.set('grade', student.grade);
+    fetch(`/api/documents?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : { documents: [] }))
+      .then((data) => {
+        if (cancelled) return;
+        setLibraryDocs(Array.isArray(data?.documents) ? data.documents : []);
+        setLibraryLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLibraryDocs([]);
+        setLibraryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [libraryOpen, student?.email, activeSubject?.name, student?.grade]);
 
   useEffect(() => {
     if (!sessionsOpen) return;
@@ -191,7 +219,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
         id: `init-${Date.now()}`,
         sender: 'ai',
         agent: 'tutoring',
-        text: `${greeting} ${student?.fullName || 'Student'}! New tutoring session locked to **${cleanTopic}** for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).\n\n🛡️ **Session Hard Lock Active:** This session is dedicated exclusively to "${cleanTopic}". Every explanation, example and guiding question stays inside this topic.\n\n📚 **Source rule:** If you upload a textbook/source with the book button, it becomes my first context and the holy grail for this session. If no source is uploaded, I use internet knowledge strictly specific to "${cleanTopic}".\n\nWhich part of "${cleanTopic}" shall we start with?`,
+        text: `${greeting} ${student?.fullName || 'Student'}! New tutoring session locked to **${cleanTopic}** for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).\n\nðŸ›¡ï¸ **Session Hard Lock Active:** This session is dedicated exclusively to "${cleanTopic}". Every explanation, example and guiding question stays inside this topic.\n\nðŸ“š **Source rule:** If you upload a textbook/source with the book button, it becomes my first context and the holy grail for this session. If no source is uploaded, I use internet knowledge strictly specific to "${cleanTopic}".\n\nWhich part of "${cleanTopic}" shall we start with?`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
@@ -381,6 +409,14 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
               <History className="w-3.5 h-3.5 text-sky-400" />
               <span className="hidden sm:inline">Sessions</span>
             </button>
+            <button
+              onClick={() => setLibraryOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 hover:text-white hover:border-sky-500/60 transition-colors shrink-0"
+              title="Browse uploaded textbooks and documents"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+              <span className="hidden sm:inline">Library</span>
+            </button>
             <div className="w-9 h-9 rounded-xl btn-accent flex items-center justify-center">
               <Sparkles className="w-5 h-5 text-white" />
             </div>
@@ -392,7 +428,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Pacing: {student?.firmament.mercury.pacingStyle} • Lang: {activeSubject?.tutoringLanguage}
+                Pacing: {student?.firmament.mercury.pacingStyle} â€¢ Lang: {activeSubject?.tutoringLanguage}
               </p>
               <p className="text-[11px] text-slate-400">
                 Session: {sessionTitle.trim() || 'Untitled tutoring session'}
@@ -463,7 +499,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 }`}
                 title={
                   isPdfUploading
-                    ? 'Parsing source…'
+                    ? 'Parsing sourceâ€¦'
                     : tutoringPdf
                     ? `Source: ${tutoringPdf.name} (click to replace)`
                     : 'Upload textbook / PDF / text for this session'
@@ -494,7 +530,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
               }`}
               title={
                 includeWeb
-                  ? 'Web search ON — each reply may use 3 live snippets (toggle off)'
+                  ? 'Web search ON â€” each reply may use 3 live snippets (toggle off)'
                   : 'Include live web snippets (1 bounded search per message)'
               }
               aria-pressed={includeWeb}
@@ -561,7 +597,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                     startNewTutoringSession();
                   }
                 }}
-                placeholder={`e.g. Business environments — ${activeSubject?.name || 'your subject'}`}
+                placeholder={`e.g. Business environments â€” ${activeSubject?.name || 'your subject'}`}
                 className="flex-1 bg-slate-950/90 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
               <button
@@ -598,7 +634,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                   className="hover:text-white"
                   title="Remove uploaded source"
                 >
-                  ×
+                  Ã—
                 </button>
               </span>
             )}
@@ -619,7 +655,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             )}
             <span>
               {isPdfUploading
-                ? 'Parsing your source and building the table of contents…'
+                ? 'Parsing your source and building the table of contentsâ€¦'
                 : `Could not ingest source: ${pdfError}`}
             </span>
             {pdfError && (
@@ -641,7 +677,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             <span className="max-w-[220px] truncate">{tutoringPdf.name}</span>
             {tutoringPdf.tableOfContents && tutoringPdf.tableOfContents.length > 0 && (
               <span className="text-emerald-400/70">
-                • {tutoringPdf.tableOfContents.length} sections detected
+                â€¢ {tutoringPdf.tableOfContents.length} sections detected
               </span>
             )}
             <button
@@ -791,11 +827,11 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-400">
               {activeSubject && activeSubject.previousTermMark < 60 ? (
                 <span>
-                  ⚠️ <strong>Remedial protocol engaged:</strong> The AI will avoid cognitive overload, support foundational axioms, and confirm BODMAS/arithmetic prerequisites.
+                  âš ï¸ <strong>Remedial protocol engaged:</strong> The AI will avoid cognitive overload, support foundational axioms, and confirm BODMAS/arithmetic prerequisites.
                 </span>
               ) : (
                 <span>
-                  🚀 <strong>Advancement protocol engaged:</strong> The AI will push higher-order reasoning,
+                  ðŸš€ <strong>Advancement protocol engaged:</strong> The AI will push higher-order reasoning,
                   multi-topic synthesis and tricky{' '}
                   {learnerCountry === 'UK' ? 'exam-board' : learnerCountry === 'US' ? 'state / AP' : 'DBE'} pitfalls.
                 </span>
@@ -871,7 +907,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 onClick={() => setSessionsOpen(false)}
                 className="text-slate-400 hover:text-white text-sm font-bold"
               >
-                ✕
+                âœ•
               </button>
             </div>
             <div className="p-4 space-y-3">
@@ -885,7 +921,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 />
               </div>
               {sessionsLoading ? (
-                <p className="text-xs text-slate-400">Loading sessions…</p>
+                <p className="text-xs text-slate-400">Loading sessionsâ€¦</p>
               ) : sessions.length === 0 ? (
                 <p className="text-xs text-slate-400">No saved sessions yet.</p>
               ) : (
@@ -927,7 +963,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-400 mt-1">
-                          {s.subject} • {s.grade} • {s.messageCount ?? 0} messages
+                          {s.subject} â€¢ {s.grade} â€¢ {s.messageCount ?? 0} messages
                         </div>
                         <div className="text-[10px] text-slate-500 mt-1">
                           {s.updatedAt ? new Date(s.updatedAt).toLocaleString() : ''}
@@ -940,6 +976,74 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
           </div>
         </div>
       )}
-    </div>
+      {/* Library Modal */}
+      {libraryOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-sky-400" />
+                My Document Library
+              </h3>
+              <button onClick={() => setLibraryOpen(false)} className="text-slate-400 hover:text-white text-sm font-bold">?</button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Search className="w-4 h-4 text-slate-400" />
+                <input
+                  value={librarySearch}
+                  onChange={(e) => setLibrarySearch(e.target.value)}
+                  placeholder="Search documents..."
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
+              {libraryLoading ? (
+                <p className="text-xs text-slate-400">Loading library…</p>
+              ) : libraryDocs.length === 0 ? (
+                <p className="text-xs text-slate-400">No documents uploaded yet. Use the book button to upload a PDF or text.</p>
+              ) : (
+                <div className="max-h-[400px] overflow-y-auto space-y-2">
+                  {libraryDocs
+                    .filter((d) => {
+                      const q = librarySearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${d.name} ${d.subject || ''} ${d.grade || ''}`.toLowerCase().includes(q);
+                    })
+                    .map((d) => (
+                      <div key={d.id} className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{d.name}</div>
+                          <div className="text-[11px] text-slate-400 mt-1">
+                            {d.subject || 'General'} • {d.grade || '—'} • {Math.round((d.chars || 0) / 1000)}k chars
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => {
+                              setTutoringPdf({ sourceId: d.id, name: d.name, text: '' });
+                              setLibraryOpen(false);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-bold hover:bg-sky-500"
+                          >
+                            Use
+                          </button>
+                          <button
+                            onClick={async () => {
+                              await fetch(`/api/documents/${d.id}?email=${encodeURIComponent(student?.email || '')}`, { method: 'DELETE' });
+                              setLibraryDocs((prev) => prev.filter((x) => x.id !== d.id));
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-700 text-slate-200 text-[11px] font-bold hover:bg-red-600"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}    </div>
   );
 };

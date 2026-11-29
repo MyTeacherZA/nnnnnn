@@ -1534,6 +1534,66 @@ app.get('/api/tutoring/sessions', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
+// DOCUMENT LIBRARY — list / delete a learner's ingested documents
+// ---------------------------------------------------------------------
+app.get('/api/documents', async (req: Request, res: Response) => {
+  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const subject = String((req.query.subject as string) || '').trim();
+  const grade = String((req.query.grade as string) || '').trim();
+  const client = getServiceSupabaseClient();
+  if (!client || !email) return res.json({ documents: [] });
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) return res.json({ documents: [] });
+    let q = client
+      .from('tutoring_sources')
+      .select('id,name,subject,grade,topic,chars,created_at,updated_at')
+      .eq('user_id', profile.id)
+      .order('updated_at', { ascending: false })
+      .limit(100);
+    if (subject) q = q.ilike('subject', `%${subject}%`);
+    if (grade) q = q.ilike('grade', `%${grade}%`);
+    const { data, error } = await q;
+    if (error) return res.status(500).json({ error: error.message });
+    const documents = (Array.isArray(data) ? data : []).map((r: any) => ({
+      id: r.id,
+      name: r.name,
+      subject: r.subject,
+      grade: r.grade,
+      topic: r.topic,
+      chars: r.chars,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+    return res.json({ documents });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load documents' });
+  }
+});
+
+app.delete('/api/documents/:id', async (req: Request, res: Response) => {
+  const email = String((req.query.email as string) || req.body?.email || '').trim().toLowerCase();
+  const id = String(req.params.id || '').trim();
+  const client = getServiceSupabaseClient();
+  if (!client || !email || !id) return res.status(400).json({ error: 'email and id are required' });
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) return res.status(404).json({ error: 'Profile not found' });
+    // Delete chunks first (best-effort)
+    await client.from('document_chunks').delete().eq('document_id', id).eq('user_id', profile.id);
+    const { error } = await client
+      .from('tutoring_sources')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', profile.id);
+    if (error) return res.status(500).json({ error: error.message });
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to delete document' });
+  }
+});
+
+// ---------------------------------------------------------------------
 // DOCUMENTS / GENERAL DOC INGEST — same storage + RAG pipeline as tutoring sources
 // ---------------------------------------------------------------------
 app.post('/api/documents/ingest', async (req: Request, res: Response) => {
