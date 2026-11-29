@@ -1739,7 +1739,16 @@ app.get('/api/documents/progress', async (req: Request, res: Response) => {
     if (documentId) q = q.eq('document_id', documentId);
     const { data, error } = await q;
     if (error) return res.status(500).json({ error: error.message });
-    return res.json({ progress: Array.isArray(data) ? data : [] });
+    return res.json({
+      progress: (Array.isArray(data) ? data : []).map((r: any) => ({
+        documentId: r.document_id,
+        sectionTitle: r.section_title,
+        status: r.status,
+        score: r.score,
+        attempts: r.attempts,
+        lastStudiedAt: r.last_studied_at,
+      })),
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Progress load failed.' });
   }

@@ -68,6 +68,8 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
   const [libraryDocs, setLibraryDocs] = useState<Array<{ id: string; name: string; subject?: string; grade?: string; chars?: number; updatedAt?: string }>>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [allProgress, setAllProgress] = useState<Array<{ documentId: string; sectionTitle: string; status: string; score?: number }>>([]);
   const [teachDocOpen, setTeachDocOpen] = useState(false);
   const [teachDoc, setTeachDoc] = useState<{ id: string; name: string; subject?: string; grade?: string; tableOfContents?: any[] } | null>(null);
   const [teachSections, setTeachSections] = useState<Array<{ title: string; level?: number }>>([]);
@@ -81,6 +83,27 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
   const [sessionSearch, setSessionSearch] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!progressOpen) return;
+    let cancelled = false;
+    // Ensure library docs loaded
+    if (libraryDocs.length === 0) {
+      const params = new URLSearchParams({ email: student?.email || '' });
+      if (activeSubject?.name) params.set('subject', activeSubject.name);
+      if (student?.grade) params.set('grade', student.grade);
+      fetch(`/api/documents?${params.toString()}`)
+        .then((r) => (r.ok ? r.json() : { documents: [] }))
+        .then((data) => { if (!cancelled) setLibraryDocs(Array.isArray(data?.documents) ? data.documents : []); })
+        .catch(() => {});
+    }
+    const p = new URLSearchParams({ email: student?.email || '' });
+    fetch(`/api/documents/progress?${p.toString()}`)
+      .then((r) => (r.ok ? r.json() : { progress: [] }))
+      .then((data) => { if (!cancelled) setAllProgress(Array.isArray(data?.progress) ? data.progress : []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [progressOpen, student?.email, activeSubject?.name, student?.grade, libraryDocs.length]);
 
   const handleTeachSection = async (title: string) => {
     if (!teachDoc || !student?.email) return;
@@ -499,6 +522,14 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             >
               <BookOpen className="w-3.5 h-3.5 text-sky-400" />
               <span className="hidden sm:inline">Library</span>
+            </button>
+            <button
+              onClick={() => setProgressOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 hover:text-white hover:border-sky-500/60 transition-colors shrink-0"
+              title="View learning progress across uploaded documents"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">Progress</span>
             </button>
             <div className="w-9 h-9 rounded-xl btn-accent flex items-center justify-center">
               <Sparkles className="w-5 h-5 text-white" />
@@ -1201,6 +1232,60 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                     </>
                   )}
                 </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}      {/* Progress Modal */}
+      {progressOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                Learning Progress
+              </h3>
+              <button onClick={() => setProgressOpen(false)} className="text-slate-400 hover:text-white text-sm font-bold">X</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {libraryDocs.length === 0 ? (
+                <p className="text-xs text-slate-400">No documents in your library yet.</p>
+              ) : (
+                libraryDocs.map((d) => {
+                  const sections = Array.isArray(d.tableOfContents) ? d.tableOfContents : [];
+                  const total = sections.length || 1;
+                  const done = allProgress.filter((p) => p.documentId === d.id && p.status === 'completed').length;
+                  const pct = Math.round((done / total) * 100);
+                  return (
+                    <div key={d.id} className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white truncate">{d.name}</span>
+                        <span className="text-[10px] font-extrabold text-emerald-300">{done}/{total} ({pct}%)</span>
+                      </div>
+                      <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+                        <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+                      </div>
+                      {/* Simple mind-map style section list */}
+                      <div className="pl-2 space-y-1">
+                        {sections.map((s: any, idx: number) => {
+                          const prog = allProgress.find((p) => p.documentId === d.id && p.sectionTitle === String(s?.title || s));
+                          const status = prog?.status || 'not_started';
+                          const color = status === 'completed' ? 'text-emerald-400' : status === 'in_progress' ? 'text-amber-400' : 'text-slate-500';
+                          return (
+                            <div key={idx} className="flex items-center gap-2 text-[11px]">
+                              <span className={`w-2 h-2 rounded-full ${status === 'completed' ? 'bg-emerald-500' : status === 'in_progress' ? 'bg-amber-500' : 'bg-slate-600'}`} />
+                              <span className={`truncate ${color}`}>{String(s?.title || s)}</span>
+                              {prog?.score !== undefined && <span className="text-[10px] text-slate-500">({prog.score}%)</span>}
+                            </div>
+                          );
+                        })}
+                        {sections.length === 0 && (
+                          <div className="text-[11px] text-slate-500">No sections detected. Upload with a table of contents for progress tracking.</div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
