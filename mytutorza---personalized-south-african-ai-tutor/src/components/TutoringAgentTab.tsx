@@ -68,11 +68,94 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
   const [libraryDocs, setLibraryDocs] = useState<Array<{ id: string; name: string; subject?: string; grade?: string; chars?: number; updatedAt?: string }>>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
+  const [teachDocOpen, setTeachDocOpen] = useState(false);
+  const [teachDoc, setTeachDoc] = useState<{ id: string; name: string; subject?: string; grade?: string; tableOfContents?: any[] } | null>(null);
+  const [teachSections, setTeachSections] = useState<Array<{ title: string; level?: number }>>([]);
+  const [teachSection, setTeachSection] = useState<string | null>(null);
+  const [teachLoading, setTeachLoading] = useState(false);
+  const [teachLesson, setTeachLesson] = useState<string>('');
+  const [teachQuiz, setTeachQuiz] = useState<Array<{ question: string; answer: string }>>([]);
+  const [teachProgress, setTeachProgress] = useState<Record<string, { status: string; score?: number }>>({});
   const [sessions, setSessions] = useState<TutoringSessionRecord[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionSearch, setSessionSearch] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const handleTeachSection = async (title: string) => {
+    if (!teachDoc || !student?.email) return;
+    setTeachSection(title);
+    setTeachLoading(true);
+    setTeachLesson('');
+    setTeachQuiz([]);
+    try {
+      const res = await fetch('/api/documents/teach-section', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: student.email,
+          documentId: teachDoc.id,
+          sectionTitle: title,
+          subject: teachDoc.subject || activeSubject?.name,
+          grade: teachDoc.grade || student.grade,
+          country: student.country,
+          state: student.state,
+          nation: student.nation,
+          firmamentProfile: student.firmament,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTeachLesson(data.lesson || '');
+        setTeachQuiz(Array.isArray(data.quiz) ? data.quiz : []);
+      } else {
+        setTeachLesson(data?.error || 'Failed to generate lesson.');
+      }
+    } catch {
+      setTeachLesson('Failed to generate lesson.');
+    } finally {
+      setTeachLoading(false);
+    }
+  };
+
+  const markSectionComplete = async (title: string, score?: number) => {
+    if (!teachDoc || !student?.email) return;
+    await fetch('/api/documents/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: student.email,
+        documentId: teachDoc.id,
+        sectionTitle: title,
+        status: 'completed',
+        score,
+      }),
+    });
+    setTeachProgress((prev) => ({ ...prev, [title]: { status: 'completed', score } }));
+  };
+
+  useEffect(() => {
+    if (!teachDocOpen || !teachDoc) return;
+    const secs = Array.isArray(teachDoc.tableOfContents)
+      ? teachDoc.tableOfContents.map((t: any) => ({ title: String(t?.title || t || ''), level: t?.level }))
+      : [];
+    setTeachSections(secs.length ? secs : [{ title: teachDoc.name, level: 1 }]);
+    setTeachSection(null);
+    setTeachLesson('');
+    setTeachQuiz([]);
+    // Load progress
+    const params = new URLSearchParams({ email: student?.email || '', documentId: teachDoc.id });
+    fetch(`/api/documents/progress?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : { progress: [] }))
+      .then((data) => {
+        const map: Record<string, { status: string; score?: number }> = {};
+        (Array.isArray(data?.progress) ? data.progress : []).forEach((p: any) => {
+          map[String(p.section_title)] = { status: String(p.status || 'not_started'), score: p.score };
+        });
+        setTeachProgress(map);
+      })
+      .catch(() => {});
+  }, [teachDocOpen, teachDoc, student?.email]);
 
   useEffect(() => {
     if (!libraryOpen) return;
@@ -1028,6 +1111,16 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                             Use
                           </button>
                           <button
+                            onClick={() => {
+                              setTeachDoc({ id: d.id, name: d.name, subject: d.subject, grade: d.grade, tableOfContents: d.tableOfContents });
+                              setLibraryOpen(false);
+                              setTeachDocOpen(true);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-[11px] font-bold hover:bg-amber-500"
+                          >
+                            Teach
+                          </button>
+                          <button
                             onClick={async () => {
                               await fetch(`/api/documents/${d.id}?email=${encodeURIComponent(student?.email || '')}`, { method: 'DELETE' });
                               setLibraryDocs((prev) => prev.filter((x) => x.id !== d.id));
@@ -1039,6 +1132,74 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                         </div>
                       </div>
                     ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}      {/* Teach Modal */}
+      {teachDocOpen && teachDoc && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-3xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-amber-400" />
+                Teach: {teachDoc.name}
+              </h3>
+              <button onClick={() => setTeachDocOpen(false)} className="text-slate-400 hover:text-white text-sm font-bold">X</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {!teachSection ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-400">Select a section to teach:</p>
+                  {teachSections.map((s, idx) => {
+                    const prog = teachProgress[s.title];
+                    return (
+                      <button
+                        key={idx}
+                        onClick={() => handleTeachSection(s.title)}
+                        className="w-full text-left p-3 rounded-xl bg-slate-800/80 border border-slate-700 hover:border-amber-500/60 transition-colors flex items-center justify-between gap-2"
+                      >
+                        <span className="text-xs font-bold text-white truncate">{s.title}</span>
+                        <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${prog?.status === 'completed' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-300'}`}>
+                          {prog?.status === 'completed' ? `Done${prog.score !== undefined ? ` (${prog.score}%)` : ''}` : 'Start'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <button onClick={() => { setTeachSection(null); setTeachLesson(''); setTeachQuiz([]); }} className="text-xs text-sky-400 hover:text-sky-300 font-bold">
+                    ← Back to sections
+                  </button>
+                  {teachLoading ? (
+                    <p className="text-xs text-slate-400">Generating lesson…</p>
+                  ) : (
+                    <>
+                      <div className="whitespace-pre-wrap text-sm text-slate-100 leading-relaxed">{teachLesson}</div>
+                      {teachQuiz.length > 0 && (
+                        <div className="space-y-3 pt-3 border-t border-slate-800">
+                          <h4 className="text-xs font-bold text-amber-300 uppercase">Quiz</h4>
+                          {teachQuiz.map((q, idx) => (
+                            <div key={idx} className="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
+                              <p className="text-xs font-bold text-white mb-1">{idx + 1}. {q.question}</p>
+                              <details className="text-[11px] text-slate-400">
+                                <summary className="cursor-pointer text-sky-400">Show answer</summary>
+                                <p className="mt-1">{q.answer}</p>
+                              </details>
+                            </div>
+                          ))}
+                          <button
+                            onClick={() => markSectionComplete(teachSection, 100)}
+                            className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500"
+                          >
+                            Mark section complete
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </div>

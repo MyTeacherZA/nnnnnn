@@ -1547,7 +1547,7 @@ app.get('/api/documents', async (req: Request, res: Response) => {
     if (!profile?.id) return res.json({ documents: [] });
     let q = client
       .from('tutoring_sources')
-      .select('id,name,subject,grade,topic,chars,created_at,updated_at')
+      .select('id,name,subject,grade,topic,chars,table_of_contents,created_at,updated_at')
       .eq('user_id', profile.id)
       .order('updated_at', { ascending: false })
       .limit(100);
@@ -1562,6 +1562,7 @@ app.get('/api/documents', async (req: Request, res: Response) => {
       grade: r.grade,
       topic: r.topic,
       chars: r.chars,
+      tableOfContents: Array.isArray(r.table_of_contents) ? r.table_of_contents : [],
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }));
@@ -1590,6 +1591,157 @@ app.delete('/api/documents/:id', async (req: Request, res: Response) => {
     return res.json({ success: true });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to delete document' });
+  }
+});
+
+// ---------------------------------------------------------------------
+// DOCUMENT TEACHING — section-by-section lesson + quiz (Phase B)
+// ---------------------------------------------------------------------
+app.post('/api/documents/teach-section', async (req: Request, res: Response) => {
+  if (await rejectWithoutAgentAccess(req, res)) return;
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const documentId = String(req.body?.documentId || '').trim();
+  const sectionTitle = String(req.body?.sectionTitle || '').trim();
+  const subject = String(req.body?.subject || 'General').trim();
+  const grade = String(req.body?.grade || 'Grade 12').trim();
+  const country = String(req.body?.country || 'US').trim();
+  const state = String(req.body?.state || '').trim();
+  const nation = String(req.body?.nation || '').trim();
+  const firmamentProfile = req.body?.firmamentProfile;
+
+  if (!email || !documentId || !sectionTitle) {
+    return res.status(400).json({ error: 'email, documentId and sectionTitle are required.' });
+  }
+
+  try {
+    const source = await getTutoringSource(email, documentId);
+    if (!source) return res.status(404).json({ error: 'Document not found.' });
+
+    // Retrieve the most relevant chunks for this section (semantic if available).
+    const vec = voyageConfigured()
+      ? await retrieveDocumentChunks(email, subject, sectionTitle, 6)
+      : [];
+    const filtered = vec.filter((c) => c.document_name === source.name);
+    const chosen = filtered.length ? filtered : vec;
+    const context = chosen.length
+      ? chosen.map((c) => c.content).join('\\n\\n')
+      : String(source.text || '').slice(0, 6000);
+
+    const system = buildFirmamentSystemPrompt({
+      firmamentProfile,
+      subject,
+      grade,
+      language: 'English',
+      userQuery: sectionTitle,
+      taskType: 'teach',
+      country,
+      state,
+      nation,
+      textbook: { title: source.name },
+    });
+
+    const userPrompt = `Teach the section "${sectionTitle}" from the uploaded document "${source.name}".
+
+Use the retrieved source content below as your primary material. Teach it directly in the learner's cognitive style, then end with a 3-question quiz (with answers) to check understanding.
+
+RETRIEVED SOURCE CONTENT:
+${context}
+
+Return valid JSON only:
+{
+  "lesson": "markdown lesson text",
+  "quiz": [
+    { "question": "...", "answer": "..." }
+  ]
+}`;
+
+    const aiResult = await runAiAgent({
+      agent: 'study',
+      email,
+      system,
+      user: userPrompt,
+      jsonMode: true,
+      temperature: 0.35,
+      timeoutMs: 90000,
+      maxTokens: 4000,
+    });
+
+    if (aiResult.quotaExceeded) {
+      return res.status(402).json({ error: 'AI quota exceeded', code: 'AI_QUOTA_EXCEEDED', quota: aiResult.quota });
+    }
+
+    let parsed: any = null;
+    try {
+      const raw = String(aiResult.reply || '').trim();
+      const cleaned = raw.startsWith('```') ? raw.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '') : raw;
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = { lesson: aiResult.reply || 'Lesson could not be generated.', quiz: [] };
+    }
+
+    return res.json({
+      success: true,
+      sectionTitle,
+      documentName: source.name,
+      lesson: parsed?.lesson || aiResult.reply || '',
+      quiz: Array.isArray(parsed?.quiz) ? parsed.quiz : [],
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Teach section failed.' });
+  }
+});
+
+app.post('/api/documents/progress', async (req: Request, res: Response) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const documentId = String(req.body?.documentId || '').trim();
+  const sectionTitle = String(req.body?.sectionTitle || '').trim();
+  const status = String(req.body?.status || 'completed').trim();
+  const score = req.body?.score !== undefined ? Number(req.body.score) : null;
+  const client = getServiceSupabaseClient();
+  if (!client || !email || !documentId || !sectionTitle) {
+    return res.status(400).json({ error: 'email, documentId and sectionTitle are required.' });
+  }
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) return res.status(404).json({ error: 'Profile not found.' });
+    const { error } = await client.from('document_progress').upsert(
+      {
+        user_id: profile.id,
+        document_id: documentId,
+        section_title: sectionTitle,
+        status,
+        score: Number.isFinite(score as number) ? score : null,
+        attempts: 1,
+        last_studied_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,document_id,section_title' },
+    );
+    if (error) return res.status(500).json({ error: error.message });
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Progress save failed.' });
+  }
+});
+
+app.get('/api/documents/progress', async (req: Request, res: Response) => {
+  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const documentId = String((req.query.documentId as string) || '').trim();
+  const client = getServiceSupabaseClient();
+  if (!client || !email) return res.json({ progress: [] });
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) return res.json({ progress: [] });
+    let q = client
+      .from('document_progress')
+      .select('section_title,status,score,attempts,last_studied_at')
+      .eq('user_id', profile.id);
+    if (documentId) q = q.eq('document_id', documentId);
+    const { data, error } = await q;
+    if (error) return res.status(500).json({ error: error.message });
+    return res.json({ progress: Array.isArray(data) ? data : [] });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Progress load failed.' });
   }
 });
 
