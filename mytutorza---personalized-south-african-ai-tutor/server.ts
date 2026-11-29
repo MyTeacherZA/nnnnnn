@@ -1397,7 +1397,7 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
 
     const buffer = Buffer.from(encoded, 'base64');
     if (!buffer.length) return res.status(400).json({ error: 'Could not read the uploaded source.' });
-    if (buffer.length > 7 * 1024 * 1024) {
+    if (buffer.length > 15 * 1024 * 1024) {
       return res.status(413).json({ error: 'Source is too large. Please upload a file under 7MB.' });
     }
 
@@ -1416,7 +1416,7 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
       .trim();
 
     if (!text) {
-      return res.status(422).json({ error: 'No readable text could be extracted from this source.' });
+      return res.status(422).json({ error: 'No readable text could be extracted. This may be a scanned/image PDF. Please upload a text-based PDF or paste the text.' });
     }
 
     // Cap stored text (≈400k chars ≈ 100k tokens) so one textbook cannot
@@ -1767,12 +1767,12 @@ app.post('/api/documents/ingest', async (req: Request, res: Response) => {
     if (!encoded) return res.status(400).json({ error: 'Document file is required.' });
     const buffer = Buffer.from(encoded, 'base64');
     if (!buffer.length) return res.status(400).json({ error: 'Could not read the uploaded document.' });
-    if (buffer.length > 7 * 1024 * 1024) return res.status(413).json({ error: 'Document is too large. Please upload a file under 7MB.' });
+    if (buffer.length > 15 * 1024 * 1024) return res.status(413).json({ error: 'Document is too large. Please upload a file under 15MB.' });
     let text = '';
     if (/\.pdf$/i.test(fileName)) text = await extractPdfTextFromBuffer(buffer);
     else text = buffer.toString('utf8');
     text = text.replace(/\u0000/g, ' ').replace(/\r/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    if (!text || text.length < 50) return res.status(422).json({ error: 'No readable text could be extracted from this document.' });
+    if (!text || text.length < 50) return res.status(422).json({ error: 'No readable text could be extracted. This may be a scanned/image PDF. Please upload a text-based PDF or paste the text.' });
     if (text.length > 400000) text = text.slice(0, 400000);
     const tableOfContents = detectTOC(text).slice(0, 40);
     const contentHash = createHash('sha256').update(text).digest('hex');
