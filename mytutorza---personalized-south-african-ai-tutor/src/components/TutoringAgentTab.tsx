@@ -342,15 +342,15 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
     setIsPdfUploading(true);
     try {
       let extractedText = '';
-      let extractedToc: { title?: string; level?: number }[] = [];
+      let extractedPageCount = 0;
 
       if (isPdfFile(file)) {
-        // Client-side extraction — zero server CPU, zero server memory.
         const { text, pageCount } = await extractPdfInBrowser(file);
         if (!text || text.length < 50) {
           throw new Error('No readable text found in this PDF. It may be scanned/image-based.');
         }
         extractedText = text;
+        extractedPageCount = pageCount;
       } else {
         // Text files: read directly in browser.
         extractedText = await file.text();
@@ -363,6 +363,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
           email: student?.email,
           name: file.name,
           text: extractedText,
+          pageCount: extractedPageCount,
           topic: lockedTopic || tutoringTopic,
           subject: activeSubject?.name,
           grade: student?.grade,

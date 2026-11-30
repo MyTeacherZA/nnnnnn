@@ -39,8 +39,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Build marker: used by /api/version + /api/health so clients can show a
-// "new version ready — reload" banner. Precedence: env commit sha → mtime of
-// the built index.html → 'dev'.
+// "new version ready â€” reload" banner. Precedence: env commit sha â†’ mtime of
+// the built index.html â†’ 'dev'.
 function loadBuildId(): string {
   const envId = process.env.RENDER_GIT_COMMIT || process.env.SOURCE_VERSION || process.env.GIT_SHA || '';
   if (envId) return envId;
@@ -56,17 +56,17 @@ function loadBuildId(): string {
 }
 const BUILD_ID = loadBuildId();
 
-// Groq (OpenAI-compatible) — secondary engine after Grok / DeepSeek.
+// Groq (OpenAI-compatible) â€” secondary engine after Grok / DeepSeek.
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/+$/, '');
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 
-// DeepSeek (OpenAI-compatible) — used by the Tutoring + Exam agents for deep reasoning / long outputs.
+// DeepSeek (OpenAI-compatible) â€” used by the Tutoring + Exam agents for deep reasoning / long outputs.
 const DEEPSEEK_BASE_URL = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
 
-// Grok / xAI — primary engine for testing (falls back to DeepSeek when not set)
+// Grok / xAI â€” primary engine for testing (falls back to DeepSeek when not set)
 const GROK_BASE_URL = (process.env.GROK_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
 const GROK_API_KEY = process.env.GROK_API_KEY || '';
 const GROK_MODEL = process.env.GROK_MODEL || 'grok-3';
@@ -235,8 +235,8 @@ async function callChatCompletion(params: {
 }
 
 // ---------------------------------------------------------------------
-// AI USAGE METERING — provider abstraction → provider adapter (Grok /
-// DeepSeek / Groq) → ai_usage persistence → per-user monthly quota →
+// AI USAGE METERING â€” provider abstraction â†’ provider adapter (Grok /
+// DeepSeek / Groq) â†’ ai_usage persistence â†’ per-user monthly quota â†’
 // cost caps. All agent brains should flow through runAiAgent().
 // ---------------------------------------------------------------------
 type AiAgentName =
@@ -680,7 +680,7 @@ app.get('/api/health', (req: Request, res: Response) => {
     groqModel: GROQ_MODEL,
     supabaseConfigured: !!(supabaseServerUrl && supabaseServerAnonKey),
     upstashConfigured: !!(UPSTASH_URL && UPSTASH_TOKEN),
-    curriculumDb: 'US state standards / AP · UK nation curricula / ZA CAPS vault (fallback)',
+    curriculumDb: 'US state standards / AP Â· UK nation curricula / ZA CAPS vault (fallback)',
     webSearchConfigured: webSearchConfigured(),
     deepseekConfigured: !!DEEPSEEK_API_KEY,
     grokConfigured: !!GROK_API_KEY,
@@ -756,10 +756,10 @@ function getAuthenticDBEPaper(
               type: 'calculation' as const,
               marks: 3,
               rubric:
-                '1 mark: VAT formula (Amount × 1,15), 1 mark: Substitution 14950 × 1,15, 1 mark: Final answer R17 192,50.',
+                '1 mark: VAT formula (Amount Ã— 1,15), 1 mark: Substitution 14950 Ã— 1,15, 1 mark: Final answer R17 192,50.',
               examinerTrap:
                 'Students often calculate 15% but forget to add it back to the original price.',
-              solution: 'VAT Inclusive = R14 950 × 1,15 = R17 192,50',
+              solution: 'VAT Inclusive = R14 950 Ã— 1,15 = R17 192,50',
             },
             {
               id: 'lit-1-2',
@@ -792,11 +792,11 @@ function getAuthenticDBEPaper(
               type: 'calculation' as const,
               marks: 4,
               rubric:
-                '1 mark: Multiplication 7,6 × 50 000 = 380 000 cm, 1 mark: Division by 100 to meters (3 800 m), 1 mark: Division by 1 000 to km, 1 mark: Final answer 3,8 km.',
+                '1 mark: Multiplication 7,6 Ã— 50 000 = 380 000 cm, 1 mark: Division by 100 to meters (3 800 m), 1 mark: Division by 1 000 to km, 1 mark: Final answer 3,8 km.',
               examinerTrap:
                 'Dividing by 10 000 instead of 100 000 to convert centimeters directly to kilometers.',
               solution:
-                'Real distance = 7,6 cm × 50 000 = 380 000 cm.\n380 000 cm ÷ 100 000 = 3,8 km.',
+                'Real distance = 7,6 cm Ã— 50 000 = 380 000 cm.\n380 000 cm Ã· 100 000 = 3,8 km.',
             },
           ],
         },
@@ -814,11 +814,11 @@ function getAuthenticDBEPaper(
               type: 'calculation' as const,
               marks: 6,
               rubric:
-                '1 mark: Deposit = R850, 1 mark: Total installments = 36 × 345 = R12 420, 1 mark: Total cost = R13 270, 2 marks: Total interest = R13 270 - R8 500 = R4 770, 1 mark: Valid evaluation.',
+                '1 mark: Deposit = R850, 1 mark: Total installments = 36 Ã— 345 = R12 420, 1 mark: Total cost = R13 270, 2 marks: Total interest = R13 270 - R8 500 = R4 770, 1 mark: Valid evaluation.',
               examinerTrap:
                 'Forgetting to include the 10% deposit in the total money paid.',
               solution:
-                'Deposit = 10% of R8 500 = R850.\nInstallments = 36 × R345 = R12 420.\nTotal HP Cost = R850 + R12 420 = R13 270.\nTotal Interest Paid = R13 270 - R8 500 = R4 770 (over 56% interest).',
+                'Deposit = 10% of R8 500 = R850.\nInstallments = 36 Ã— R345 = R12 420.\nTotal HP Cost = R850 + R12 420 = R13 270.\nTotal Interest Paid = R13 270 - R8 500 = R4 770 (over 56% interest).',
             },
           ],
         },
@@ -851,7 +851,7 @@ function getAuthenticDBEPaper(
             id: 'q1-1',
             number: '1.1',
             section: 'Section A',
-            prompt: 'Which of the following describes the roots of 2x² - 4x + 5 = 0?',
+            prompt: 'Which of the following describes the roots of 2xÂ² - 4x + 5 = 0?',
             type: 'mcq' as const,
             options: [
               'A: Real, rational, and equal',
@@ -861,25 +861,25 @@ function getAuthenticDBEPaper(
             ],
             marks: 3,
             rubric:
-              '1 mark: Discriminant formula Δ = b² - 4ac, 1 mark: Calculation Δ = -24, 1 mark: Correct deduction (C).',
+              '1 mark: Discriminant formula Î” = bÂ² - 4ac, 1 mark: Calculation Î” = -24, 1 mark: Correct deduction (C).',
             examinerTrap:
-              'Students often forget the brackets around (-4)², writing -16 instead of +16, leading to an incorrect positive discriminant.',
+              'Students often forget the brackets around (-4)Â², writing -16 instead of +16, leading to an incorrect positive discriminant.',
             solution:
-              'Δ = (-4)² - 4(2)(5) = 16 - 40 = -24. Since Δ < 0, roots are non-real. Correct answer is C.',
+              'Î” = (-4)Â² - 4(2)(5) = 16 - 40 = -24. Since Î” < 0, roots are non-real. Correct answer is C.',
           },
           {
             id: 'q1-2',
             number: '1.2',
             section: 'Section A',
             prompt:
-              'Given the geometric sequence: 7; 14; 28; ... Write down the value of the common ratio r and determine the 8th term (T₈).',
+              'Given the geometric sequence: 7; 14; 28; ... Write down the value of the common ratio r and determine the 8th term (Tâ‚ˆ).',
             type: 'short' as const,
             marks: 3,
             rubric:
-              '1 mark: Common ratio r = 2, 1 mark: Formula T_n = a·r^(n-1), 1 mark: T₈ = 7(2)⁷ = 896.',
+              '1 mark: Common ratio r = 2, 1 mark: Formula T_n = aÂ·r^(n-1), 1 mark: Tâ‚ˆ = 7(2)â· = 896.',
             examinerTrap:
-              'Confusing common difference d with ratio r or writing 7(2)⁸ instead of (n-1).',
-            solution: 'r = T₂ / T₁ = 14 / 7 = 2.\nT₈ = 7 × 2⁷ = 7 × 128 = 896.',
+              'Confusing common difference d with ratio r or writing 7(2)â¸ instead of (n-1).',
+            solution: 'r = Tâ‚‚ / Tâ‚ = 14 / 7 = 2.\nTâ‚ˆ = 7 Ã— 2â· = 7 Ã— 128 = 896.',
           },
         ],
       },
@@ -892,15 +892,15 @@ function getAuthenticDBEPaper(
             id: 'q2-1',
             number: '2.1',
             section: 'Section B',
-            prompt: 'Differentiate f(x) = 2x² - 3x from first principles.',
+            prompt: 'Differentiate f(x) = 2xÂ² - 3x from first principles.',
             type: 'calculation' as const,
             marks: 5,
             rubric:
-              "1 mark: Definition f'(x) = lim_{h->0} [f(x+h) - f(x)]/h, 1 mark: Expansion 2(x+h)² - 3(x+h), 1 mark: Simplification 4xh + 2h² - 3h, 1 mark: Factorising h out, 1 mark: Limit evaluation 4x - 3.",
+              "1 mark: Definition f'(x) = lim_{h->0} [f(x+h) - f(x)]/h, 1 mark: Expansion 2(x+h)Â² - 3(x+h), 1 mark: Simplification 4xh + 2hÂ² - 3h, 1 mark: Factorising h out, 1 mark: Limit evaluation 4x - 3.",
             examinerTrap:
               'Dropping the limit notation lim_{h->0} before the final line loses a critical notation mark in NSC papers.',
             solution:
-              "f(x+h) = 2(x+h)² - 3(x+h) = 2x² + 4xh + 2h² - 3x - 3h\nf(x+h) - f(x) = 4xh + 2h² - 3h\nf'(x) = lim_{h->0} [h(4x + 2h - 3)] / h = lim_{h->0} (4x + 2h - 3) = 4x - 3.",
+              "f(x+h) = 2(x+h)Â² - 3(x+h) = 2xÂ² + 4xh + 2hÂ² - 3x - 3h\nf(x+h) - f(x) = 4xh + 2hÂ² - 3h\nf'(x) = lim_{h->0} [h(4x + 2h - 3)] / h = lim_{h->0} (4x + 2h - 3) = 4x - 3.",
           },
           {
             id: 'q2-2',
@@ -929,15 +929,15 @@ function getAuthenticDBEPaper(
             number: '3.1',
             section: 'Section C',
             prompt:
-              'Given the cubic function f(x) = x³ - 3x² - 9x + 5. Determine the coordinates of the turning points and classify them as local maximum or minimum.',
+              'Given the cubic function f(x) = xÂ³ - 3xÂ² - 9x + 5. Determine the coordinates of the turning points and classify them as local maximum or minimum.',
             type: 'calculation' as const,
             marks: 6,
             rubric:
-              "1 mark: f'(x) = 3x² - 6x - 9, 1 mark: Setting 3(x - 3)(x + 1) = 0, 1 mark: x = 3 and x = -1, 1 mark: y = -22 and y = 10, 2 marks: Classification (-1; 10) local max, (3; -22) local min.",
+              "1 mark: f'(x) = 3xÂ² - 6x - 9, 1 mark: Setting 3(x - 3)(x + 1) = 0, 1 mark: x = 3 and x = -1, 1 mark: y = -22 and y = 10, 2 marks: Classification (-1; 10) local max, (3; -22) local min.",
             examinerTrap:
               'Substituting x values into the derivative instead of the original function f(x) to find turning point y-coordinates.',
             solution:
-              "f'(x) = 3x² - 6x - 9 = 0 ⟹ x² - 2x - 3 = 0 ⟹ (x - 3)(x + 1) = 0\nx = 3 or x = -1.\nf(-1) = (-1)³ - 3(-1)² - 9(-1) + 5 = 10 ⟹ (-1; 10) is a local maximum.\nf(3) = 27 - 27 - 27 + 5 = -22 ⟹ (3; -22) is a local minimum.",
+              "f'(x) = 3xÂ² - 6x - 9 = 0 âŸ¹ xÂ² - 2x - 3 = 0 âŸ¹ (x - 3)(x + 1) = 0\nx = 3 or x = -1.\nf(-1) = (-1)Â³ - 3(-1)Â² - 9(-1) + 5 = 10 âŸ¹ (-1; 10) is a local maximum.\nf(3) = 27 - 27 - 27 + 5 = -22 âŸ¹ (3; -22) is a local minimum.",
           },
         ],
       },
@@ -1047,8 +1047,8 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
 
     // -----------------------------------------------------------------
     // 2. KNOWLEDGE ROUTER (deterministic, zero extra LLM calls)
-    //    A. uploaded PDF RAG — measure topic coverage (lexical)
-    //    B. bounded web fallback — only when:
+    //    A. uploaded PDF RAG â€” measure topic coverage (lexical)
+    //    B. bounded web fallback â€” only when:
     //         (a) the learner explicitly asked for web examples, OR
     //         (b) the message is time-sensitive, OR
     //         (c) the uploaded source covers NOTHING of this request
@@ -1106,7 +1106,7 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
     }
 
     // -----------------------------------------------------------------
-    // 3. SYSTEM PROMPT: stable base → progress → role → modes → knowledge →
+    // 3. SYSTEM PROMPT: stable base â†’ progress â†’ role â†’ modes â†’ knowledge â†’
     //    session contract LAST (highest recency / priority).
     // -----------------------------------------------------------------
     let systemInstruction = buildFirmamentSystemPrompt({
@@ -1140,12 +1140,12 @@ TUTORING AGENT ROLE LOCK (NON-NEGOTIABLE):
 
     systemInstruction += `
 
-OPENING MESSAGE FORMAT (NON-NEGOTIABLE — FIRST TUTORING TURN):
+OPENING MESSAGE FORMAT (NON-NEGOTIABLE â€” FIRST TUTORING TURN):
 - If no tutor messages exist yet in this conversation (the learner is starting fresh), your FIRST reply is a warm, friendly opening message.
-- It must read like a warm, caring human tutor speaking directly to the learner — never like an internal system log, engineering note, or clinical diagnostic.
+- It must read like a warm, caring human tutor speaking directly to the learner â€” never like an internal system log, engineering note, or clinical diagnostic.
 - NEVER use internal framework terminology in the opening message or early tutoring dialogue: no "Firmament", "Guardrail", "calibrated", "Baseline", "Scaffold", "diagnostic", "cognitive profile", "Life Path", "Mercury", "Archetype", "Engine", "profile score", "scaffold tier", or similar internal labels. Use plain, warm, age-appropriate language instead.
-- Tailor the opening to THIS learner through their firmament profile: reflect their preferred learning modality (auditory → conversational/verbal storytelling; visual → imagery; kinesthetic → hands-on; logical-rule → structured reasoning) and their archetype energy, and match remedial vs advancement tone (gentle, confidence-building, simpler for remedial; confident and challenging for advancement).
-- Keep vocabulary age-appropriate for a ${cleanGrade} learner studying ${cleanSubject}; warm, encouraging, clear — zero jargon.
+- Tailor the opening to THIS learner through their firmament profile: reflect their preferred learning modality (auditory â†’ conversational/verbal storytelling; visual â†’ imagery; kinesthetic â†’ hands-on; logical-rule â†’ structured reasoning) and their archetype energy, and match remedial vs advancement tone (gentle, confidence-building, simpler for remedial; confident and challenging for advancement).
+- Keep vocabulary age-appropriate for a ${cleanGrade} learner studying ${cleanSubject}; warm, encouraging, clear â€” zero jargon.
 - Greet the learner by first name where known, show warmth, then invite them to share the topic or ask their first question.
 - Do not turn the opening into a Socratic question yet; just welcome, personalise, and hand the floor back warmly.
 - On every later turn, keep the same warm, age-appropriate tone; internal firmament mechanics may inform your questioning, but the learner must never hear them.`;
@@ -1164,7 +1164,7 @@ OPENING MESSAGE FORMAT (NON-NEGOTIABLE — FIRST TUTORING TURN):
 
       systemInstruction += `
 
-UPLOADED SOURCE / RAG CONTEXT (FIRST CONTEXT — "THE HOLY GRAIL"):
+UPLOADED SOURCE / RAG CONTEXT (FIRST CONTEXT â€” "THE HOLY GRAIL"):
 - An uploaded source was provided for this session: "${String(sessionSource.name || 'uploaded source').trim()}".
 - Source table of contents: ${tocList || '(not detected)'}.
 - Retrieved source content (most relevant to the locked topic): ${
@@ -1218,13 +1218,13 @@ SOURCE OVERRIDE FOR LEARNER DOCUMENTS: if an uploaded source exists, it takes pr
       const snippetBlock = webSnippets
         .map(
           (s, i) =>
-            `${i + 1}. ${String(s.title || 'Untitled').slice(0, 150)} — ${String(s.snippet || '').slice(0, 400)} (source: ${String(s.url || '').slice(0, 120)})`,
+            `${i + 1}. ${String(s.title || 'Untitled').slice(0, 150)} â€” ${String(s.snippet || '').slice(0, 400)} (source: ${String(s.url || '').slice(0, 120)})`,
         )
         .join('\n');
 
       systemInstruction += `
 
-WEB SNIPPETS (bounded search, fetched live — the ONLY permitted internet references):
+WEB SNIPPETS (bounded search, fetched live â€” the ONLY permitted internet references):
 ${snippetBlock}
 - Use these snippets ONLY to clarify or ground the locked topic "${cleanTopic}".
 - If snippets conflict with the uploaded source, the uploaded source wins.
@@ -1279,8 +1279,8 @@ ${snippetBlock}
     let reply: string | null = null;
     let replySource = 'deepseek';
 
-    // AI USAGE METERING GATE — provider abstraction → provider adapter →
-    // ai_usage persistence → per-user monthly quota → cost cap.
+    // AI USAGE METERING GATE â€” provider abstraction â†’ provider adapter â†’
+    // ai_usage persistence â†’ per-user monthly quota â†’ cost cap.
     const aiResult = await runAiAgent({
       agent: 'tutoring',
       email,
@@ -1389,6 +1389,7 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
     if (await rejectWithoutAgentAccess(req, res)) return;
 
     const { name, base64, text: clientText, topic, subject, grade } = req.body || {};
+    const pageCount = Number(req.body?.pageCount || 0);
     const email = String(req.body?.email || '').trim().toLowerCase();
     const fileName = String(name || '').trim() || 'uploaded-source';
     const cleanTopic = String(topic || '').trim().slice(0, 300);
@@ -1422,13 +1423,33 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
       return res.status(422).json({ error: 'No readable text could be extracted. This may be a scanned/image PDF. Please upload a text-based PDF or paste the text.' });
     }
 
-    // Cap stored text (≈400k chars ≈ 100k tokens) so one textbook cannot
+    // Cap stored text (â‰ˆ400k chars â‰ˆ 100k tokens) so one textbook cannot
     // blow up request/database sizes. RAG selects the relevant slices.
     if (text.length > 400000) text = text.slice(0, 400000);
 
     const tableOfContents = detectTOC(text).slice(0, 40);
     const contentHash = createHash('sha256').update(text).digest('hex');
     const sourceKey = `tutoring:source:${contentHash.slice(0, 32)}`;
+
+    // Freemium limits: free users get 3 docs max, 50 pages max per doc.
+    const freemiumClient = getServiceSupabaseClient();
+    if (freemiumClient && email) {
+      const freemiumProfile = await findProfileByEmail(freemiumClient, email);
+      const freemiumAccess = freemiumProfile ? computeBillingAccess(freemiumProfile, true) : { active: false, status: 'none' };
+      const isPaidUser = freemiumAccess.active && freemiumAccess.status !== 'trial';
+      if (!isPaidUser) {
+        const { count: docCount } = await freemiumClient
+          .from('tutoring_sources')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', freemiumProfile?.id);
+        if ((docCount || 0) >= 3) {
+          return res.status(402).json({ error: 'Free tier allows 3 documents. Subscribe for unlimited uploads.', code: 'FREEMIUM_DOC_LIMIT' });
+        }
+        if (pageCount > 50 && pageCount > 0) {
+          return res.status(413).json({ error: 'Free tier allows 50 pages per document. Subscribe for larger uploads.', code: 'FREEMIUM_PAGE_LIMIT' });
+        }
+      }
+    }
 
     // L2 (Supabase) stores the full text so later requests only need the id.
     // If the table has not been created yet, the inline fallback still works.
@@ -1476,7 +1497,7 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
-// TUTORING SESSIONS — list (most recent first) for the session picker
+// TUTORING SESSIONS â€” list (most recent first) for the session picker
 // ---------------------------------------------------------------------
 app.get('/api/tutoring/sessions', async (req: Request, res: Response) => {
   const email = String((req.query.email as string) || '').trim().toLowerCase();
@@ -1537,7 +1558,7 @@ app.get('/api/tutoring/sessions', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
-// DOCUMENT LIBRARY — list / delete a learner's ingested documents
+// DOCUMENT LIBRARY â€” list / delete a learner's ingested documents
 // ---------------------------------------------------------------------
 app.get('/api/documents', async (req: Request, res: Response) => {
   const email = String((req.query.email as string) || '').trim().toLowerCase();
@@ -1598,7 +1619,7 @@ app.delete('/api/documents/:id', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
-// DOCUMENT TEACHING — section-by-section lesson + quiz (Phase B)
+// DOCUMENT TEACHING â€” section-by-section lesson + quiz (Phase B)
 // ---------------------------------------------------------------------
 app.post('/api/documents/teach-section', async (req: Request, res: Response) => {
   if (await rejectWithoutAgentAccess(req, res)) return;
@@ -1758,7 +1779,7 @@ app.get('/api/documents/progress', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
-// DOCUMENTS / GENERAL DOC INGEST — same storage + RAG pipeline as tutoring sources
+// DOCUMENTS / GENERAL DOC INGEST â€” same storage + RAG pipeline as tutoring sources
 // ---------------------------------------------------------------------
 app.post('/api/documents/ingest', async (req: Request, res: Response) => {
   try {
@@ -1797,7 +1818,7 @@ app.post('/api/documents/ingest', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
-// AI USAGE METERING — per-user usage summary + monthly quota for clients
+// AI USAGE METERING â€” per-user usage summary + monthly quota for clients
 // ---------------------------------------------------------------------
 app.get('/api/ai/usage', async (req: Request, res: Response) => {
   try {
@@ -1825,9 +1846,9 @@ app.get('/api/ai/usage', async (req: Request, res: Response) => {
  *  2. Only every 3rd exchanged turn.
  *  3. Hard cap: at most 5 extractions per derived row, then it stops.
  *  4. Mini-model output: strict JSON, max 4 items per array, 400 tokens.
- * Typical steady-state cost: ≈$0.00015 per tutoring message.
+ * Typical steady-state cost: â‰ˆ$0.00015 per tutoring message.
  *
- * Never throws and never blocks the user — all failure paths return silently.
+ * Never throws and never blocks the user â€” all failure paths return silently.
  */
 async function maybeExtractLearningSignals(input: {
   email: string;
@@ -1977,7 +1998,7 @@ TUTOR REPLY: ${String(input.assistantReply).slice(0, 1500)}`;
           subject: input.subject,
           grade: input.grade,
           topic: input.topic,
-          title: `Tutoring — ${String(input.topic).slice(0, 80)}`,
+          title: `Tutoring â€” ${String(input.topic).slice(0, 80)}`,
           status: 'tutoring-derived',
           study_pack: mergedPack,
           quiz_progress: mergedProgress,
@@ -2085,7 +2106,7 @@ function generatePersonalizedSparkNotesFallback(params: {
       },
       {
         heading: 'Step-by-Step Reasoning Scaffold',
-        details: `Followed ${modality} scaffold: State formal DBE definition ➔ Factorize and isolate target variables ➔ Carry signs cleanly ➔ Formulate final answer with SI units or mathematical justification.`,
+        details: `Followed ${modality} scaffold: State formal DBE definition âž” Factorize and isolate target variables âž” Carry signs cleanly âž” Formulate final answer with SI units or mathematical justification.`,
       },
       {
         heading: 'Dialectical Problem Resolution',
@@ -2108,7 +2129,7 @@ function generatePersonalizedSparkNotesFallback(params: {
         misconception: `Omitting accepted ${frameworkWord} reasons in geometric or formal proofs.`,
         correction:
           countryCode === 'ZA'
-            ? 'Every mathematical claim in CAPS Paper 2 requires an approved shorthand reason (e.g., "∠s on a straight line").'
+            ? 'Every mathematical claim in CAPS Paper 2 requires an approved shorthand reason (e.g., "âˆ s on a straight line").'
             : countryCode === 'UK'
               ? 'Every mathematical claim at GCSE/A-level requires a clearly stated reason or justification consistent with the mark scheme.'
               : 'Every mathematical claim on state exams requires a clearly stated justification written in complete sentences.',
@@ -2123,15 +2144,15 @@ function generatePersonalizedSparkNotesFallback(params: {
       `Optimized for ${archetype} cognitive profile: structural mastery and axiomatic verification.`,
     ],
     coreFormulasOrRules: [
-      "f'(x) = lim_{h→0} [f(x+h) - f(x)] / h",
-      'Quadratic Formula: x = [-b ± √(b² - 4ac)] / (2a)',
+      "f'(x) = lim_{hâ†’0} [f(x+h) - f(x)] / h",
+      'Quadratic Formula: x = [-b Â± âˆš(bÂ² - 4ac)] / (2a)',
       countryCode === 'ZA'
         ? 'DBE Method Mark Rule: Method mark retained on consistent accuracy (CA) provided no conceptual error occurred.'
         : 'Method Mark Rule: Method marks are retained for consistent accuracy even after an earlier error, provided the approach is correct.',
     ],
     examinerTraps: [
-      'Examiner Trap #1: Distributing powers over addition: (a + b)² ≠ a² + b².',
-      'Examiner Trap #2: Forgetting to take both positive and negative square roots when solving x² = k.',
+      'Examiner Trap #1: Distributing powers over addition: (a + b)Â² â‰  aÂ² + bÂ².',
+      'Examiner Trap #2: Forgetting to take both positive and negative square roots when solving xÂ² = k.',
       'Examiner Trap #3: Confusing average rate of change with instantaneous rate of change at a point.',
     ],
     flashcards: [
@@ -3500,7 +3521,7 @@ function getFirmamentRoadmapFallback(
       : 'Week 1: Advanced Algebraic Foundations & Function Inverses';
     week1Topics = [
       'Quadratic Equations & Inequalities',
-      'Nature of Roots (Δ = b² - 4ac)',
+      'Nature of Roots (Î” = bÂ² - 4ac)',
       'Exponents & Surds laws',
       'Hyperbola & Parabola axes',
     ];
@@ -3511,7 +3532,7 @@ function getFirmamentRoadmapFallback(
 
     week2Theme = 'Week 2: Differential Calculus & Sequence/Series Mastery';
     week2Topics = [
-      'Arithmetic & Geometric Series (Σ notation)',
+      'Arithmetic & Geometric Series (Î£ notation)',
       'First Principles Differentiation',
       'Rules of Differentiation',
       'Cubic Polynomial Factorization',
@@ -3559,13 +3580,13 @@ function getFirmamentRoadmapFallback(
 
     week2Theme = 'Week 2: Measurement, Perimeter, Area & Volume Conversions';
     week2Topics = [
-      'Metric Unit Conversions (cm³ to Litres)',
+      'Metric Unit Conversions (cmÂ³ to Litres)',
       'Packaging & Volume Calculations',
       'Surface Area of Cylinders & Prisms',
       'Assembly Diagrams',
     ];
     week2Traps = [
-      'Converting cm² to m² by dividing by 100 instead of 10 000',
+      'Converting cmÂ² to mÂ² by dividing by 100 instead of 10 000',
       'Using diameter instead of radius',
     ];
 
@@ -3607,7 +3628,7 @@ function getFirmamentRoadmapFallback(
 
     week2Theme = 'Week 2: Work, Energy, Power & Organic Chemistry Nomenclature';
     week2Topics = [
-      'Work-Energy Theorem (Wnet = ΔK)',
+      'Work-Energy Theorem (Wnet = Î”K)',
       'Conservative vs Non-conservative forces',
       'IUPAC Naming of Homologous Series',
       'Intermolecular Forces & Boiling Points',
@@ -3631,7 +3652,7 @@ function getFirmamentRoadmapFallback(
 
     week4Theme = 'Week 4: Electric Circuits, Acids & Bases, Full Mock Paper Trial';
     week4Topics = [
-      'Internal Resistance & EMF Calculations (ε = I(R + r))',
+      'Internal Resistance & EMF Calculations (Îµ = I(R + r))',
       'Acid-Base Titrations & Ka/Kb',
       'Photoelectric Effect & Work Function',
       'Timed physics and chemistry mock exam trials',
@@ -3741,7 +3762,7 @@ function getFirmamentRoadmapFallback(
   const makeTasks = (weekNum: number, prefix: string, topics: string[]) => [
     {
       id: `w${weekNum}-t1`,
-      dayLabel: 'Days 1–2',
+      dayLabel: 'Days 1â€“2',
       title: `${topics[0] || 'Core Foundation'} Intensive`,
       description: `Target the fundamental axioms and definitions for ${
         topics[0] || 'the core module'
@@ -3752,7 +3773,7 @@ function getFirmamentRoadmapFallback(
     },
     {
       id: `w${weekNum}-t2`,
-      dayLabel: 'Days 3–4',
+      dayLabel: 'Days 3â€“4',
       title: `${topics[1] || 'Procedural'} Applied Practice`,
       description: `Complete 6 structured DBE practice questions on ${
         topics[1] || 'this topic'
@@ -3763,7 +3784,7 @@ function getFirmamentRoadmapFallback(
     },
     {
       id: `w${weekNum}-t3`,
-      dayLabel: 'Days 5–6',
+      dayLabel: 'Days 5â€“6',
       title: `${topics[2] || 'Synthesis'} & Exam Trap Immunity`,
       description: `Deep dive into common mistakes students make. Solve 3 challenging past paper problems under timed conditions.`,
       durationMinutes: mercuryElement === 'Fire' ? 40 : 55,
@@ -3813,7 +3834,7 @@ function getFirmamentRoadmapFallback(
       {
         weekNumber: 1,
         theme: week1Theme,
-        atpFocus: `${planWord} — Diagnostic Phase: ${week1Topics.slice(0, 2).join(' & ')}`,
+        atpFocus: `${planWord} â€” Diagnostic Phase: ${week1Topics.slice(0, 2).join(' & ')}`,
         mercuryRhythmNotes: pacingNote,
         estimatedHours: mercuryElement === 'Earth' ? 6 : 5,
         topics: week1Topics,
@@ -3824,7 +3845,7 @@ function getFirmamentRoadmapFallback(
       {
         weekNumber: 2,
         theme: week2Theme,
-        atpFocus: `${planWord} — Procedural Phase: ${week2Topics.slice(0, 2).join(' & ')}`,
+        atpFocus: `${planWord} â€” Procedural Phase: ${week2Topics.slice(0, 2).join(' & ')}`,
         mercuryRhythmNotes: `${mercuryElement} rhythm: Transition into routine calculation patterns and structured proofs.`,
         estimatedHours: 6,
         topics: week2Topics,
@@ -3835,7 +3856,7 @@ function getFirmamentRoadmapFallback(
       {
         weekNumber: 3,
         theme: week3Theme,
-        atpFocus: `${planWord} — Synthesis & Traps: ${week3Topics.slice(0, 2).join(' & ')}`,
+        atpFocus: `${planWord} â€” Synthesis & Traps: ${week3Topics.slice(0, 2).join(' & ')}`,
         mercuryRhythmNotes: `${mercuryElement} rhythm: High-order synthesis drills; analyze complex multi-step problems.`,
         estimatedHours: 7,
         topics: week3Topics,
@@ -3846,7 +3867,7 @@ function getFirmamentRoadmapFallback(
       {
         weekNumber: 4,
         theme: week4Theme,
-        atpFocus: `${planWord} — Final Exam Readiness: ${week4Topics.slice(0, 2).join(' & ')}`,
+        atpFocus: `${planWord} â€” Final Exam Readiness: ${week4Topics.slice(0, 2).join(' & ')}`,
         mercuryRhythmNotes: `${mercuryElement} rhythm: Full exam condition rehearsals with official memorandum mark schemes.`,
         estimatedHours: 8,
         topics: week4Topics,
@@ -3892,7 +3913,7 @@ app.post('/api/roadmap/generate', async (req: Request, res: Response) => {
 You are MyTutorZA's Master Academic Director and Chief Strategist for ${curriculum.curriculumName} (Grades 4-13).
 Your task is to build a bespoke, highly motivating, structured ${weeksWanted}-WEEK STUDY ROADMAP tailored specifically to the student's psychological profile under THE FIRMAMENT ENGINE.
 CRITICAL CONSTRAINT: output EXACTLY ${weeksWanted} week${weeksWanted === 1 ? '' : 's'}, no more and no less.
-The plan covers the semester chapter or topic named below — not the whole syllabus.
+The plan covers the semester chapter or topic named below â€” not the whole syllabus.
 
 STUDENT'S FIRMAMENT PSYCHOMETRIC PROFILE:
 - Student: ${firmamentProfile?.studentName || 'Student'}
@@ -3951,7 +3972,7 @@ RETURN STRICT JSON matching this schema:
       "tasks": [
         {
           "id": string,
-          "dayLabel": string, // "Days 1–2", "Days 3–4", "Days 5–6", "Day 7"
+          "dayLabel": string, // "Days 1â€“2", "Days 3â€“4", "Days 5â€“6", "Day 7"
           "title": string,
           "description": string,
           "durationMinutes": number,
@@ -4084,11 +4105,11 @@ app.post('/api/exam/generate', async (req: Request, res: Response) => {
     const webSnippetsBlock =
       webSnippets && webSnippets.length
         ? `
-CURRENT WEB SNAPSHOTS (live — the ONLY internet references; use to keep examples current):
+CURRENT WEB SNAPSHOTS (live â€” the ONLY internet references; use to keep examples current):
 ${webSnippets
   .map(
     (s, i) =>
-      `${i + 1}. ${String(s.title || '').slice(0, 150)} — ${String(s.snippet || '').slice(0, 400)} (source: ${String(s.url || '').slice(0, 120)})`,
+      `${i + 1}. ${String(s.title || '').slice(0, 150)} â€” ${String(s.snippet || '').slice(0, 400)} (source: ${String(s.url || '').slice(0, 120)})`,
   )
   .join('\n')}
 - Use these ONLY to keep examples and mark schemes current; they must never override the official syllabus above.
@@ -4249,7 +4270,7 @@ app.post('/api/feedback', async (req: Request, res: Response) => {
     if (isMailConfigured()) {
       await sendMail({
         to: recipient,
-        subject: `[MyTutorZA Contact] ${subject || 'General feedback'} — ${name}`,
+        subject: `[MyTutorZA Contact] ${subject || 'General feedback'} â€” ${name}`,
         text: `From: ${name} <${email}>\nGrade: ${grade || 'n/a'}\nSubject: ${subject}\n\n${message}`,
         html: `<p><strong>From:</strong> ${name} &lt;${email}&gt;</p><p><strong>Grade:</strong> ${grade || 'n/a'}</p><p><strong>Subject:</strong> ${subject}</p><hr/><p>${String(message).replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p>`,
       });
@@ -4519,9 +4540,9 @@ async function maybeCreditReferral(client: any, usedByProfileId: string | null |
       if (ownerProfile?.email) {
         await sendMail({
           to: ownerProfile.email,
-          subject: 'Congratulations — 30 people subscribed using your code!',
-          text: `Hi ${ownerProfile.full_name || 'there'},\n\nCongratulations — 30 learners have subscribed to MyTutorZA using your referral code. Your next month is on us.\n\n— The MyTutorZA team`,
-          html: `<p>Hi ${ownerProfile.full_name || 'there'},</p><p><strong>Congratulations — 30 learners have subscribed using your code. Your next month is on us.</strong></p><p>Talk soon,<br/>The MyTutorZA team</p>`,
+          subject: 'Congratulations â€” 30 people subscribed using your code!',
+          text: `Hi ${ownerProfile.full_name || 'there'},\n\nCongratulations â€” 30 learners have subscribed to MyTutorZA using your referral code. Your next month is on us.\n\nâ€” The MyTutorZA team`,
+          html: `<p>Hi ${ownerProfile.full_name || 'there'},</p><p><strong>Congratulations â€” 30 learners have subscribed using your code. Your next month is on us.</strong></p><p>Talk soon,<br/>The MyTutorZA team</p>`,
         });
       }
     } catch (mailErr: any) {
@@ -5473,7 +5494,7 @@ app.post('/api/profile/sync', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
-// FIRMAMENT PROFILE — save on POST, read on GET
+// FIRMAMENT PROFILE â€” save on POST, read on GET
 // ---------------------------------------------------------------------
 /**
  * POST /api/profile/get
@@ -5697,7 +5718,7 @@ app.get('/api/profile/status', (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
-// PDF-TOC → NOTES
+// PDF-TOC â†’ NOTES
 // ---------------------------------------------------------------------
 app.get('/api/caps/toc', (req: Request, res: Response) => {
   const { pdfFile } = req.query as any;
