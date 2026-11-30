@@ -1388,24 +1388,27 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
   try {
     if (await rejectWithoutAgentAccess(req, res)) return;
 
-    const { name, base64, topic, subject, grade } = req.body || {};
+    const { name, base64, text: clientText, topic, subject, grade } = req.body || {};
     const email = String(req.body?.email || '').trim().toLowerCase();
     const fileName = String(name || '').trim() || 'uploaded-source';
     const cleanTopic = String(topic || '').trim().slice(0, 300);
-    const encoded = String(base64 || '').replace(/^data:[^;]+;base64,/, '');
-    if (!encoded) return res.status(400).json({ error: 'Source file is required.' });
-
-    const buffer = Buffer.from(encoded, 'base64');
-    if (!buffer.length) return res.status(400).json({ error: 'Could not read the uploaded source.' });
-    if (buffer.length > 15 * 1024 * 1024) {
-      return res.status(413).json({ error: 'Source is too large. Please upload a file under 7MB.' });
-    }
 
     let text = '';
-    if (/\.pdf$/i.test(fileName)) {
-      text = await extractPdfTextFromBuffer(buffer);
+    if (clientText && String(clientText).trim().length > 0) {
+      text = String(clientText).trim();
     } else {
-      text = buffer.toString('utf8');
+      const encoded = String(base64 || '').replace(/^data:[^;]+;base64,/, '');
+      if (!encoded) return res.status(400).json({ error: 'Source file or text is required.' });
+      const buffer = Buffer.from(encoded, 'base64');
+      if (!buffer.length) return res.status(400).json({ error: 'Could not read the uploaded source.' });
+      if (buffer.length > 15 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Source is too large. Please upload a file under 15MB.' });
+      }
+      if (/\.pdf$/i.test(fileName)) {
+        text = await extractPdfTextFromBuffer(buffer);
+      } else {
+        text = buffer.toString('utf8');
+      }
     }
 
     text = text
@@ -1760,18 +1763,22 @@ app.get('/api/documents/progress', async (req: Request, res: Response) => {
 app.post('/api/documents/ingest', async (req: Request, res: Response) => {
   try {
     if (await rejectWithoutAgentAccess(req, res)) return;
-    const { name, base64, subject, grade, country, state, nation, topic, docType } = req.body || {};
+    const { name, base64, text: clientText, subject, grade, country, state, nation, topic, docType } = req.body || {};
     const email = String(req.body?.email || '').trim().toLowerCase();
     const fileName = String(name || '').trim() || 'document';
-    const encoded = String(base64 || '').replace(/^data:[^;]+;base64,/, '');
-    if (!encoded) return res.status(400).json({ error: 'Document file is required.' });
-    const buffer = Buffer.from(encoded, 'base64');
-    if (!buffer.length) return res.status(400).json({ error: 'Could not read the uploaded document.' });
-    if (buffer.length > 15 * 1024 * 1024) return res.status(413).json({ error: 'Document is too large. Please upload a file under 15MB.' });
     let text = '';
-    if (/\.pdf$/i.test(fileName)) text = await extractPdfTextFromBuffer(buffer);
-    else text = buffer.toString('utf8');
-    text = text.replace(/\u0000/g, ' ').replace(/\r/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (clientText && String(clientText).trim().length > 0) {
+      text = String(clientText).trim();
+    } else {
+      const encoded = String(base64 || '').replace(/^data:[^;]+;base64,/, '');
+      if (!encoded) return res.status(400).json({ error: 'Document file or text is required.' });
+      const buffer = Buffer.from(encoded, 'base64');
+      if (!buffer.length) return res.status(400).json({ error: 'Could not read the uploaded document.' });
+      if (buffer.length > 15 * 1024 * 1024) return res.status(413).json({ error: 'Document is too large. Please upload a file under 15MB.' });
+      if (/\.pdf$/i.test(fileName)) text = await extractPdfTextFromBuffer(buffer);
+      else text = buffer.toString('utf8');
+      text = text.replace(/\u0000/g, ' ').replace(/\r/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
     if (!text || text.length < 50) return res.status(422).json({ error: 'No readable text could be extracted. This may be a scanned/image PDF. Please upload a text-based PDF or paste the text.' });
     if (text.length > 400000) text = text.slice(0, 400000);
     const tableOfContents = detectTOC(text).slice(0, 40);

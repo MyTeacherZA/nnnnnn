@@ -26,6 +26,7 @@ import { ChatMessage, PersonalizedSparkNotes } from '../types';
 import { SparkNotesModal } from './SparkNotesModal';
 import { getStoredSupabaseConfig, saveSparkNotesToSupabase, getLocalSparkNotes } from '../services/supabase';
 import { notifySubscriptionRequired } from '../services/subscription';
+import { extractPdfInBrowser, isPdfFile } from '../services/pdfExtract';
 
 export const TutoringAgentTab: React.FC = () => {
   const { student, activeSubject } = useApp();
@@ -340,17 +341,20 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
     setPdfError(null);
     setIsPdfUploading(true);
     try {
-      if (file.size > 7 * 1024 * 1024) {
-        throw new Error('Source is too large. Please upload a file under 7MB.');
-      }
+      let extractedText = '';
+      let extractedToc: { title?: string; level?: number }[] = [];
 
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-        reader.onerror = () => reject(reader.error || new Error('Could not read this file.'));
-        reader.readAsDataURL(file);
-      });
-      if (!base64) throw new Error('Could not read this file.');
+      if (isPdfFile(file)) {
+        // Client-side extraction — zero server CPU, zero server memory.
+        const { text, pageCount } = await extractPdfInBrowser(file);
+        if (!text || text.length < 50) {
+          throw new Error('No readable text found in this PDF. It may be scanned/image-based.');
+        }
+        extractedText = text;
+      } else {
+        // Text files: read directly in browser.
+        extractedText = await file.text();
+      }
 
       const response = await fetch('/api/tutoring/source/ingest', {
         method: 'POST',
@@ -358,7 +362,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
         body: JSON.stringify({
           email: student?.email,
           name: file.name,
-          base64,
+          text: extractedText,
           topic: lockedTopic || tutoringTopic,
           subject: activeSubject?.name,
           grade: student?.grade,
