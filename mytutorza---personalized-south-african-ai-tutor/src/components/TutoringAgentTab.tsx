@@ -26,6 +26,7 @@ import { ChatMessage, PersonalizedSparkNotes } from '../types';
 import { SparkNotesModal } from './SparkNotesModal';
 import { getStoredSupabaseConfig, saveSparkNotesToSupabase, getLocalSparkNotes } from '../services/supabase';
 import { notifySubscriptionRequired } from '../services/subscription';
+import { stripLatex } from '../services/cleanText';
 import { extractPdfInBrowser, isPdfFile } from '../services/pdfExtract';
 
 export const TutoringAgentTab: React.FC = () => {
@@ -452,7 +453,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
       if (data?.sourceMissing && tutoringPdf) {
         setTutoringPdf({ ...tutoringPdf, sourceId: null });
       }
-      const aiReplyText = data.reply || data.error || 'I am ready to help you work through this step-by-step.';
+      const aiReplyText = stripLatex(data.reply || data.error || 'I am ready to help you work through this step-by-step.');
 
       const aiMessage: ChatMessage = {
         id: `ai-${Date.now()}`,
