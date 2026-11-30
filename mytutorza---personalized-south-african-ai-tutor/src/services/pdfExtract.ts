@@ -29,6 +29,30 @@ export async function extractPdfInBrowser(file: File): Promise<ExtractedPdf> {
 
     if (pageText && pageText.length >= 20) {
       pages.push('[Page ' + i + ']\n' + pageText);
+    } else {
+      // Scanned page — render to canvas and OCR with Tesseract (client-side)
+      try {
+        const viewport = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          await page.render({ canvasContext: ctx, viewport }).promise;
+          // Dynamic import to avoid bundling tesseract.js unless needed
+          const { createWorker } = await import('tesseract.js');
+          const worker = await createWorker('eng');
+          const { data } = await worker.recognize(canvas);
+          await worker.terminate();
+          const ocrText = (data?.text || '').replace(/\s+/g, ' ').trim();
+          if (ocrText.length >= 20) {
+            pages.push('[Page ' + i + ']\n' + ocrText);
+            usedOcr = true;
+          }
+        }
+      } catch {
+        // OCR failed for this page — skip
+      }
     }
   }
 
