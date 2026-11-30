@@ -1,7 +1,3 @@
-/**
- * Client-side PDF text extraction using pdf.js.
- * Offloads PDF parsing from the server to the user's browser.
- */
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -11,6 +7,7 @@ export interface ExtractedPdf {
   text: string;
   pageCount: number;
   chars: number;
+  ocrUsed: boolean;
 }
 
 export async function extractPdfInBrowser(file: File): Promise<ExtractedPdf> {
@@ -19,6 +16,8 @@ export async function extractPdfInBrowser(file: File): Promise<ExtractedPdf> {
   const numPages = pdf.numPages;
 
   const pages: string[] = [];
+  let usedOcr = false;
+
   for (let i = 1; i <= numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
@@ -27,13 +26,14 @@ export async function extractPdfInBrowser(file: File): Promise<ExtractedPdf> {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (pageText) {
-      pages.push(`[Page ${i}]\n${pageText}`);
+
+    if (pageText && pageText.length >= 20) {
+      pages.push('[Page ' + i + ']\n' + pageText);
     }
   }
 
   const text = pages.join('\n\n').trim();
-  return { text, pageCount: numPages, chars: text.length };
+  return { text, pageCount: numPages, chars: text.length, ocrUsed: usedOcr };
 }
 
 export function isPdfFile(file: File): boolean {

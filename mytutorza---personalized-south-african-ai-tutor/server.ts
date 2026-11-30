@@ -1781,6 +1781,23 @@ app.get('/api/documents/progress', async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------
 // DOCUMENTS / GENERAL DOC INGEST â€” same storage + RAG pipeline as tutoring sources
 // ---------------------------------------------------------------------
+// Chunk status polling endpoint
+app.get('/api/documents/chunk-status', async (req: Request, res: Response) => {
+  const documentId = String((req.query.documentId as string) || '').trim();
+  const client = getServiceSupabaseClient();
+  if (!client || !documentId) return res.json({ ready: false, chunks: 0 });
+  try {
+    const { count, error } = await client
+      .from('document_chunks')
+      .select('id', { count: 'exact', head: true })
+      .eq('document_id', documentId);
+    if (error) return res.json({ ready: false, chunks: 0 });
+    return res.json({ ready: (count || 0) > 0, chunks: count || 0 });
+  } catch {
+    return res.json({ ready: false, chunks: 0 });
+  }
+});
+
 app.post('/api/documents/ingest', async (req: Request, res: Response) => {
   try {
     if (await rejectWithoutAgentAccess(req, res)) return;
