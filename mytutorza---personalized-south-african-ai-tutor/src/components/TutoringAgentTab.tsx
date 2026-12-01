@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Send,
@@ -51,9 +51,9 @@ export const TutoringAgentTab: React.FC = () => {
       id: 'init-1',
       sender: 'ai',
       agent: 'tutoring',
-      text: `${greeting} ${student?.fullName || 'Student'}! I am your own private tutor for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}.
+      text: `${greeting} ${student?.fullName || 'Student'}! I am your own private tutor for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).
 
-I am here to guide you â€” never just hand you the answer â€” and we will figure things out together.
+I am here to guide you — never just hand you the answer — and we will figure things out together.
 
 Which ${openingTopic} shall we tackle first? Or is there something you have been wondering about?`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -230,6 +230,25 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
   const [isNewSessionOpen, setIsNewSessionOpen] = useState(false);
   const [tutoringTopic, setTutoringTopic] = useState('');
   const [lockedTopic, setLockedTopic] = useState<string | null>(null);
+
+  // Update the opening message when a topic gets locked.
+  useEffect(() => {
+    if (!lockedTopic) return;
+    setMessages((prev) => {
+      if (prev.length === 0 || prev[0].id !== 'init-1') return prev;
+      return [
+        {
+          ...prev[0],
+          text: `${greeting} ${student?.fullName || 'Student'}! I am your own private tutor for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).
+
+I am here to guide you — never just hand you the answer — and we will figure things out together.
+
+This session is locked to **${lockedTopic}**. What would you like to explore about it?`,
+        },
+        ...prev.slice(1),
+      ];
+    });
+  }, [lockedTopic, student?.fullName, activeSubject?.name, student?.grade, greeting]);
   const [tutoringPdf, setTutoringPdf] = useState<{
     sourceId?: string | null;
     name: string;
@@ -327,7 +346,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
         id: `init-${Date.now()}`,
         sender: 'ai',
         agent: 'tutoring',
-        text: `${greeting} ${student?.fullName || 'Student'}! New tutoring session locked to **${cleanTopic}** for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).\n\nðŸ›¡ï¸ **Session Hard Lock Active:** This session is dedicated exclusively to "${cleanTopic}". Every explanation, example and guiding question stays inside this topic.\n\nðŸ“š **Source rule:** If you upload a textbook/source with the book button, it becomes my first context and the holy grail for this session. If no source is uploaded, I use internet knowledge strictly specific to "${cleanTopic}".\n\nWhich part of "${cleanTopic}" shall we start with?`,
+        text: `${greeting} ${student?.fullName || 'Student'}! New tutoring session locked to **${cleanTopic}** for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).\n\nὮ1️ **Session Hard Lock Active:** This session is dedicated exclusively to "${cleanTopic}". Every explanation, example and guiding question stays inside this topic.\n\nὍA **Source rule:** If you upload a textbook/source with the book button, it becomes my first context and the holy grail for this session. If no source is uploaded, I use internet knowledge strictly specific to "${cleanTopic}".\n\nWhich part of "${cleanTopic}" shall we start with?`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
@@ -485,18 +504,26 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
     }
   };
 
-  const samplePrompts = [
-    student?.country === 'US'
-      ? 'an everyday American context'
-      : student?.country === 'UK'
-        ? 'a UK context'
-        : 'a real-world South African analogy',
-    'Test my pre-requisite knowledge on this topic first',
-    'I got stuck on a past-paper question, guide me step-by-step',
-    `Explain the most common ${
-      learnerCountry === 'UK' ? 'exam-board' : learnerCountry === 'US' ? 'state/AP' : 'DBE'
-    } traps in ${activeSubject?.name || 'this subject'}`,
-  ];
+  const samplePrompts = lockedTopic
+    ? [
+        `What is the key concept behind ${lockedTopic}?`,
+        `Give me a practice problem on ${lockedTopic}`,
+        `What are common mistakes with ${lockedTopic}?`,
+        `How does ${lockedTopic} connect to what I learned before?`,
+        `Test my understanding of ${lockedTopic}`,
+      ]
+    : [
+        student?.country === 'US'
+          ? 'an everyday American context'
+          : student?.country === 'UK'
+            ? 'a UK context'
+            : 'a real-world South African analogy',
+        'Test my pre-requisite knowledge on this topic first',
+        'I got stuck on a past-paper question, guide me step-by-step',
+        `Explain the most common ${
+          learnerCountry === 'UK' ? 'exam-board' : learnerCountry === 'US' ? 'state/AP' : 'DBE'
+        } traps in ${activeSubject?.name || 'this subject'}`,
+      ];
 
   return (
     <div className={isFullscreen ? 'fixed inset-0 z-50 bg-slate-950 p-4 overflow-y-auto' : 'grid grid-cols-1 lg:grid-cols-12 gap-4'}>
@@ -548,7 +575,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Pacing: {student?.firmament.mercury.pacingStyle} â€¢ Lang: {activeSubject?.tutoringLanguage}
+                Pacing: {student?.firmament.mercury.pacingStyle} • Lang: {activeSubject?.tutoringLanguage}
               </p>
               <p className="text-[11px] text-slate-400">
                 Session: {sessionTitle.trim() || 'Untitled tutoring session'}
@@ -619,7 +646,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 }`}
                 title={
                   isPdfUploading
-                    ? 'Parsing sourceâ€¦'
+                    ? 'Parsing source…'
                     : tutoringPdf
                     ? `Source: ${tutoringPdf.name} (click to replace)`
                     : 'Upload textbook / PDF / text for this session'
@@ -650,7 +677,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
               }`}
               title={
                 includeWeb
-                  ? 'Web search ON â€” each reply may use 3 live snippets (toggle off)'
+                  ? 'Web search ON — each reply may use 3 live snippets (toggle off)'
                   : 'Include live web snippets (1 bounded search per message)'
               }
               aria-pressed={includeWeb}
@@ -717,7 +744,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                     startNewTutoringSession();
                   }
                 }}
-                placeholder={`e.g. Business environments â€” ${activeSubject?.name || 'your subject'}`}
+                placeholder={`e.g. Business environments — ${activeSubject?.name || 'your subject'}`}
                 className="flex-1 bg-slate-950/90 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
               <button
@@ -754,7 +781,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                   className="hover:text-white"
                   title="Remove uploaded source"
                 >
-                  Ã—
+                  ×
                 </button>
               </span>
             )}
@@ -775,7 +802,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             )}
             <span>
               {isPdfUploading
-                ? 'Parsing your source and building the table of contentsâ€¦'
+                ? 'Parsing your source and building the table of contents…'
                 : `Could not ingest source: ${pdfError}`}
             </span>
             {pdfError && (
@@ -797,7 +824,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             <span className="max-w-[220px] truncate">{tutoringPdf.name}</span>
             {tutoringPdf.tableOfContents && tutoringPdf.tableOfContents.length > 0 && (
               <span className="text-emerald-400/70">
-                â€¢ {tutoringPdf.tableOfContents.length} sections detected
+                • {tutoringPdf.tableOfContents.length} sections detected
               </span>
             )}
             <button
@@ -947,11 +974,11 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-400">
               {activeSubject && activeSubject.previousTermMark < 60 ? (
                 <span>
-                  âš ï¸ <strong>Remedial protocol engaged:</strong> The AI will avoid cognitive overload, support foundational axioms, and confirm BODMAS/arithmetic prerequisites.
+                  ⚠️ <strong>Remedial protocol engaged:</strong> The AI will avoid cognitive overload, support foundational axioms, and confirm BODMAS/arithmetic prerequisites.
                 </span>
               ) : (
                 <span>
-                  ðŸš€ <strong>Advancement protocol engaged:</strong> The AI will push higher-order reasoning,
+                  Ὠ0 <strong>Advancement protocol engaged:</strong> The AI will push higher-order reasoning,
                   multi-topic synthesis and tricky{' '}
                   {learnerCountry === 'UK' ? 'exam-board' : learnerCountry === 'US' ? 'state / AP' : 'DBE'} pitfalls.
                 </span>
@@ -1027,7 +1054,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 onClick={() => setSessionsOpen(false)}
                 className="text-slate-400 hover:text-white text-sm font-bold"
               >
-                âœ•
+                ✕
               </button>
             </div>
             <div className="p-4 space-y-3">
@@ -1041,7 +1068,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 />
               </div>
               {sessionsLoading ? (
-                <p className="text-xs text-slate-400">Loading sessionsâ€¦</p>
+                <p className="text-xs text-slate-400">Loading sessions…</p>
               ) : sessions.length === 0 ? (
                 <p className="text-xs text-slate-400">No saved sessions yet.</p>
               ) : (
@@ -1083,7 +1110,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-400 mt-1">
-                          {s.subject} â€¢ {s.grade} â€¢ {s.messageCount ?? 0} messages
+                          {s.subject} • {s.grade} • {s.messageCount ?? 0} messages
                         </div>
                         <div className="text-[10px] text-slate-500 mt-1">
                           {s.updatedAt ? new Date(s.updatedAt).toLocaleString() : ''}
