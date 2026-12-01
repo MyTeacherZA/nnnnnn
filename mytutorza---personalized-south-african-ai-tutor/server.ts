@@ -601,6 +601,57 @@ async function runAiAgent(params: {
 }
 
 // ---------------------------------------------------------------------
+// TUTORING OPENING MESSAGE — AI-generated personalized greeting
+// ---------------------------------------------------------------------
+app.post('/api/tutoring/opening', async (req: Request, res: Response) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const subject = String(req.body?.subject || 'Mathematics').trim();
+    const grade = String(req.body?.grade || 'Grade 12').trim();
+    const topic = String(req.body?.topic || '').trim();
+    const country = String(req.body?.country || 'US').trim();
+    const state = String(req.body?.state || '').trim();
+    const nation = String(req.body?.nation || '').trim();
+    const firmamentProfile = req.body?.firmamentProfile;
+
+    const system = buildFirmamentSystemPrompt({
+      firmamentProfile,
+      subject,
+      grade,
+      language: 'English',
+      userQuery: topic || subject,
+      taskType: 'tutoring',
+      country,
+      state,
+      nation,
+    });
+
+    const userPrompt = topic
+      ? `Generate a warm, friendly opening message for a new tutoring session locked to "${topic}" in ${subject} (${grade}). The message should: greet the learner by name, mention the topic, ask what they want to explore first. Keep it under 60 words. Do NOT use LaTeX.`
+      : `Generate a warm, friendly opening message for a new tutoring session in ${subject} (${grade}). The message should: greet the learner by name, mention the subject, ask what topic they want to start with. Keep it under 60 words. Do NOT use LaTeX.`;
+
+    const aiResult = await runAiAgent({
+      agent: 'tutoring',
+      email,
+      system,
+      user: userPrompt,
+      temperature: 0.7,
+      timeoutMs: 30000,
+      maxTokens: 200,
+    });
+
+    if (aiResult.quotaExceeded) {
+      return res.status(402).json({ error: 'Quota exceeded', code: 'AI_QUOTA_EXCEEDED' });
+    }
+
+    const reply = aiResult.reply || `${student?.fullName || 'Student'}, I'm ready to help you with ${subject}. What topic shall we start with?`;
+    return res.json({ opening: reply });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to generate opening.' });
+  }
+});
+
+// ---------------------------------------------------------------------
 // HEALTH & SECURE STATUS
 // ---------------------------------------------------------------------
 const supabaseServerUrl = process.env.SUPABASE_URL || '';

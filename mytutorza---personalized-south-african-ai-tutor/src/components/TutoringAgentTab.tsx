@@ -59,6 +59,42 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
+
+  // Generate an AI-powered opening message on mount.
+  useEffect(() => {
+    let cancelled = false;
+    const generateOpening = async () => {
+      try {
+        const res = await fetch('/api/tutoring/opening', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: student?.email,
+            subject: activeSubject?.name || 'Mathematics',
+            grade: student?.grade || 'Grade 12',
+            topic: lockedTopic || undefined,
+            country: student?.country || 'US',
+            state: student?.state,
+            nation: student?.nation,
+            firmamentProfile: student?.firmament,
+          }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (data?.opening && !cancelled) {
+          setMessages((prev) => {
+            if (prev.length === 0 || prev[0].id !== 'init-1') return prev;
+            return [{ ...prev[0], text: stripLatex(data.opening) }, ...prev.slice(1)];
+          });
+        }
+      } catch {
+        // Keep the default opening message
+      }
+    };
+    void generateOpening();
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -236,19 +272,45 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
     if (!lockedTopic) return;
     setMessages((prev) => {
       if (prev.length === 0 || prev[0].id !== 'init-1') return prev;
-      return [
-        {
-          ...prev[0],
-          text: `${greeting} ${student?.fullName || 'Student'}! I am your own private tutor for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).
-
-I am here to guide you — never just hand you the answer — and we will figure things out together.
-
-This session is locked to **${lockedTopic}**. What would you like to explore about it?`,
-        },
-        ...prev.slice(1),
-      ];
+      return prev; // keep existing; AI opening handled by separate useEffect above
     });
-  }, [lockedTopic, student?.fullName, activeSubject?.name, student?.grade, greeting]);
+  }, [lockedTopic]);
+
+  // Re-generate AI opening when topic gets locked.
+  useEffect(() => {
+    if (!lockedTopic) return;
+    let cancelled = false;
+    const generateOpening = async () => {
+      try {
+        const res = await fetch('/api/tutoring/opening', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: student?.email,
+            subject: activeSubject?.name || 'Mathematics',
+            grade: student?.grade || 'Grade 12',
+            topic: lockedTopic,
+            country: student?.country || 'US',
+            state: student?.state,
+            nation: student?.nation,
+            firmamentProfile: student?.firmament,
+          }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (data?.opening && !cancelled) {
+          setMessages((prev) => {
+            if (prev.length === 0 || prev[0].id !== 'init-1') return prev;
+            return [{ ...prev[0], text: stripLatex(data.opening) }, ...prev.slice(1)];
+          });
+        }
+      } catch {
+        // Keep existing message
+      }
+    };
+    void generateOpening();
+    return () => { cancelled = true; };
+  }, [lockedTopic]); // eslint-disable-line react-hooks/exhaustive-deps
   const [tutoringPdf, setTutoringPdf] = useState<{
     sourceId?: string | null;
     name: string;
