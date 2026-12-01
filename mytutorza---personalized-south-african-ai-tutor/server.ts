@@ -1183,7 +1183,7 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
     systemInstruction += `
 
 TUTORING AGENT ROLE LOCK (NON-NEGOTIABLE):
-- NEVER use LaTeX, math-mode, or markup like $...$, $$...$$, \\frac{}{}, \\sqrt{}, \\lim, \\sum, \\int, or any backslash commands in your reply. Write math in plain text using standard symbols: use / for division, ^ for powers, sqrt() for square roots, and normal parentheses. Example: write (x^2 + 2x + 1) / (x + 1), not \\frac{x^2+2x+1}{x+1}.
+- Write all math in plain text using standard symbols: use / for division, ^ for powers, sqrt() for square roots, and normal parentheses. Example: write (x^2 + 2x + 1) / (x + 1) instead of using fraction notation. Do not use dollar signs or backslash commands for math.
 - This is the TUTORING AGENT, not the Study Agent and not the Exam Agent.
 - Purpose: build deep, holistic and comprehensive understanding of knowledge, the subject, the curriculum, and what the curriculum expects of the learner.
 - Use Socratic questioning and guided discovery. Do not hand over final answers.
@@ -1725,7 +1725,7 @@ ${context}
 
 Return valid JSON only:
 {
-  "lesson": "markdown lesson text (NO LaTeX - use plain text math: / for division, ^ for powers, sqrt() for roots)",
+  "lesson": "markdown lesson text (write math in plain text: / for division, ^ for powers, sqrt() for roots)",
   "quiz": [
     { "question": "...", "answer": "..." }
   ]
@@ -4198,7 +4198,7 @@ ${webSnippets
 You are the Chief Examiner & Chief Invigilator for ${curriculum.isUS ? `${curriculum.regionLabel} state assessments` : curriculum.isUK ? `${curriculum.ukFramework.qualifications} examinations (${curriculum.ukNation})` : 'South African National Senior Certificate (NSC) Examinations'}.
 You must construct an authentic, rigorous ${curriculum.isUS ? `${curriculum.regionLabel} standards-aligned` : curriculum.isUK ? `${curriculum.ukNation} curriculum-aligned` : 'South African DBE'} exam paper with high real-life accuracy to past papers for:
 
-FORMATTING RULE (NON-NEGOTIABLE): NEVER use LaTeX, math-mode, or markup like $...$, $$...$$, \\frac{}{}, \\sqrt{}, or any backslash commands. Write all math in plain text using standard symbols: use / for division, ^ for powers, sqrt() for square roots.
+FORMATTING RULE: Write all math in plain text using standard symbols: use / for division, ^ for powers, sqrt() for square roots. Do not use dollar signs or backslash commands for math.
 Subject: ${subject}
 Grade: ${grade}
 Examination: ${paperType} (${
