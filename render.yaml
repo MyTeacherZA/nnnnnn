@@ -4,7 +4,7 @@ services:
     runtime: node
     # The Vite + Express app lives in this subfolder.
     rootDir: mytutorza---personalized-south-african-ai-tutor
-    buildCommand: npm ci && npm run build
+    buildCommand: npm install && npm run build
     # `npm start` runs `tsx server.ts` (plain Node, no Bun required).
     startCommand: npm start
     healthCheckPath: /
