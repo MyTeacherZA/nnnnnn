@@ -19,6 +19,7 @@ import {
   Loader2,
   GraduationCap,
   History,
+  Clock3,
   Search,
 } from 'lucide-react';
 import { fetchTutoringSessions, type TutoringSessionRecord } from '../services/tutoringSessions';
@@ -30,7 +31,7 @@ import { stripLatex } from '../services/cleanText';
 import { extractPdfInBrowser, isPdfFile } from '../services/pdfExtract';
 
 export const TutoringAgentTab: React.FC = () => {
-  const { student, activeSubject } = useApp();
+  const { student, activeSubject, linkedSessionId, setLinkedSessionId, setActiveTab } = useApp();
   const learnerCountry = student?.country || 'US';
   const curriculumLabel =
     learnerCountry === 'UK'
@@ -102,6 +103,8 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
   const [askMode, setAskMode] = useState(false);
   const [teachMode, setTeachMode] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [watchHistory, setWatchHistory] = useState<Array<{ session_id: string; session_type: string; title?: string; topic?: string; subject?: string; viewed_at?: string }>>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryDocs, setLibraryDocs] = useState<Array<{ id: string; name: string; subject?: string; grade?: string; chars?: number; updatedAt?: string }>>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
@@ -263,6 +266,49 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
     }
     return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.slice(0, 32);
   });
+  // Deep link: load a session from the URL (#/tutoring/<id>), owner-checked.
+  useEffect(() => {
+    if (!linkedSessionId || !student?.email) return;
+    let cancelled = false;
+    const p = new URLSearchParams({ email: student.email });
+    fetch(`/api/tutoring/sessions/${encodeURIComponent(linkedSessionId)}?${p.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.session) return;
+        const s = data.session;
+        setSessionId(s.id);
+        setLockedTopic(s.topic || s.title || null);
+        setSessionTitle(s.title || s.topic || '');
+        if (Array.isArray(s.messages) && s.messages.length) {
+          setMessages(
+            s.messages.map((m: any, idx: number) => ({
+              id: `${s.id}-${idx}`,
+              sender: m.role === 'user' ? 'user' : 'ai',
+              agent: 'tutoring',
+              text: m.content,
+              timestamp: new Date(s.updated_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            }))
+          );
+        }
+        // Log watch history.
+        void fetch('/api/session-views', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: student.email,
+            sessionId: s.id,
+            sessionType: 'tutoring',
+            title: s.title,
+            topic: s.topic,
+            subject: s.subject,
+            grade: s.grade,
+          }),
+        }).catch(() => {});
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [linkedSessionId, student?.email]);
+
   const [isNewSessionOpen, setIsNewSessionOpen] = useState(false);
   const [tutoringTopic, setTutoringTopic] = useState('');
   const [lockedTopic, setLockedTopic] = useState<string | null>(null);
@@ -530,7 +576,10 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
       if (notifySubscriptionRequired(response)) return;
 
       const data = await response.json();
-      if (data?.sessionId) setSessionId(String(data.sessionId));
+      if (data?.sessionId) {
+        setSessionId(String(data.sessionId));
+        setLinkedSessionId(String(data.sessionId), 'tutoring');
+      }
       if (data?.sourceMissing && tutoringPdf) {
         setTutoringPdf({ ...tutoringPdf, sourceId: null });
       }
@@ -574,7 +623,10 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
         <div className="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setIsNewSessionOpen(true)}
+              onClick={() => {
+                setLinkedSessionId(null, 'tutoring');
+                setIsNewSessionOpen(true);
+              }}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 hover:text-white hover:border-sky-500/60 transition-colors shrink-0"
               title="Start a new tutoring session locked to a topic"
             >
@@ -588,6 +640,23 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             >
               <History className="w-3.5 h-3.5 text-sky-400" />
               <span className="hidden sm:inline">Sessions</span>
+            </button>
+            <button
+              onClick={() => {
+                setHistoryOpen(true);
+                if (student?.email) {
+                  const p = new URLSearchParams({ email: student.email });
+                  fetch(`/api/session-views?${p.toString()}`)
+                    .then((r) => (r.ok ? r.json() : { views: [] }))
+                    .then((d) => setWatchHistory(Array.isArray(d?.views) ? d.views : []))
+                    .catch(() => setWatchHistory([]));
+                }
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 hover:text-white hover:border-sky-500/60 transition-colors shrink-0"
+              title="Recently viewed sessions"
+            >
+              <Clock3 className="w-3.5 h-3.5 text-sky-400" />
+              <span className="hidden sm:inline">History</span>
             </button>
             <button
               onClick={() => setLibraryOpen(true)}
@@ -1108,12 +1177,14 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                       <button
                         key={s.id}
                         onClick={() => {
+                          // Navigate via URL so the session has a stable, shareable link.
+                          setLinkedSessionId(s.id, 'tutoring');
                           setSessionId(s.id);
                           setLockedTopic(s.topic || s.title || null);
                           setSessionTitle(s.title || s.topic || '');
                           if (Array.isArray(s.messages) && s.messages.length) {
                             setMessages(
-                              s.messages.map((m, idx) => ({
+                              s.messages.map((m: any, idx: number) => ({
                                 id: `${s.id}-${idx}`,
                                 sender: m.role === 'user' ? 'user' : 'ai',
                                 agent: 'tutoring',
@@ -1122,6 +1193,19 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                               }))
                             );
                           }
+                          void fetch('/api/session-views', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              email: student?.email,
+                              sessionId: s.id,
+                              sessionType: 'tutoring',
+                              title: s.title,
+                              topic: s.topic,
+                              subject: s.subject,
+                              grade: s.grade,
+                            }),
+                          }).catch(() => {});
                           setSessionsOpen(false);
                         }}
                         className="w-full text-left p-3 rounded-xl bg-slate-800/80 border border-slate-700 hover:border-sky-500/60 transition-colors"
@@ -1348,6 +1432,43 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             </div>
           </div>
         </div>
-      )}    </div>
+      )}      {/* Watch History Modal */}
+      {historyOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Clock3 className="w-4 h-4 text-sky-400" />
+                Watch History
+              </h3>
+              <button onClick={() => setHistoryOpen(false)} className="text-slate-400 hover:text-white text-sm font-bold">X</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {watchHistory.length === 0 ? (
+                <p className="text-xs text-slate-400">No sessions opened yet. Open one and it will appear here.</p>
+              ) : (
+                watchHistory.map((v, idx) => (
+                  <button
+                    key={`${v.session_id}-${idx}`}
+                    onClick={() => {
+                      setLinkedSessionId(v.session_id, v.session_type === 'study' ? 'study' : 'tutoring');
+                      setActiveTab(v.session_type === 'study' ? 'study' : 'tutoring');
+                      setHistoryOpen(false);
+                    }}
+                    className="w-full text-left p-3 rounded-xl bg-slate-800/80 border border-slate-700 hover:border-sky-500/60 transition-colors"
+                  >
+                    <div className="text-xs font-bold text-white truncate">{v.title || v.topic || 'Untitled session'}</div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {v.session_type} • {v.subject || '—'} {v.viewed_at ? ` • ${new Date(v.viewed_at).toLocaleString()}` : ''}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
   );
 };

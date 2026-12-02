@@ -29,9 +29,26 @@ import {
 const PROFILE_KEY = 'mytutorza_profile';
 const APP_TABS: ReadonlyArray<AgentTab> = ['tutoring', 'study', 'roadmap', 'exam', 'formulas'];
 
+function hashParts(): string[] {
+  return (window.location.hash || '').replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+}
+
 function tabFromHash(): AgentTab {
-  const slug = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0].split('/')[0];
+  const slug = hashParts()[0] || '';
   return (APP_TABS as ReadonlyArray<string>).includes(slug) ? (slug as AgentTab) : 'tutoring';
+}
+
+/** Deep-link session id from #/tutoring/<id> or #/study/<id>. */
+function sessionIdFromHash(): string | null {
+  const parts = hashParts();
+  if (!['tutoring', 'study'].includes(parts[0] || '')) return null;
+  return parts[1] || null;
+}
+
+/** Public account id from #/u/<profile-id>. */
+function publicProfileFromHash(): string | null {
+  const parts = hashParts();
+  return parts[0] === 'u' ? parts[1] || null : null;
 }
 
 function currentHashForTab(tab: AgentTab): string {
@@ -65,6 +82,11 @@ interface AppContextType {
   setActiveSubjectId: (id: string) => void;
   activeTab: AgentTab;
   setActiveTab: (tab: AgentTab) => void;
+  /** Session id deep-linked in the URL (#/tutoring/<id>), if any. */
+  linkedSessionId: string | null;
+  setLinkedSessionId: (id: string | null, tab?: AgentTab) => void;
+  /** Public account id in #/u/<id>, if any. */
+  publicProfileId: string | null;
   themeAccent: ThemeAccent;
   setThemeAccent: (accent: ThemeAccent) => void;
   displayMode: DisplayMode;
@@ -156,6 +178,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [student, setStudent] = useState<StudentProfile | null>(() => readStoredProfile());
   const [activeSubjectId, setActiveSubjectId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<AgentTab>('tutoring');
+  const [linkedSessionId, setLinkedSessionIdState] = useState<string | null>(() => sessionIdFromHash());
+  const [publicProfileId, setPublicProfileId] = useState<string | null>(() => publicProfileFromHash());
+
+  const setLinkedSessionId = (id: string | null, tab?: AgentTab) => {
+    setLinkedSessionIdState(id);
+    const targetTab = tab || activeTab;
+    const hash = id ? `#/${targetTab}/${id}` : `#/${targetTab}`;
+    if (window.location.hash !== hash) window.history.pushState({ tab: targetTab }, '', hash);
+  };
   const [themeAccent, setThemeAccent] = useState<ThemeAccent>(() => {
     return (localStorage.getItem('mytutorza_accent') as ThemeAccent) || 'electric-blue';
   });
@@ -181,23 +212,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // leaving the app, and every tab view is restorable from the URL.
   useEffect(() => {
     const mountTab = tabFromHash();
-    if (!window.history.state?.tab) {
+    if (!window.history.state?.tab && !publicProfileFromHash() && !sessionIdFromHash()) {
       window.history.replaceState({ tab: mountTab }, '', currentHashForTab(mountTab));
     }
     setActiveTab(mountTab);
 
-    const onPop = () => setActiveTab(tabFromHash());
+    const onPop = () => {
+      setActiveTab(tabFromHash());
+      setLinkedSessionIdState(sessionIdFromHash());
+      setPublicProfileId(publicProfileFromHash());
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    const hash = currentHashForTab(activeTab);
+    if (publicProfileId) return; // account URLs are standalone
+    const hash = linkedSessionId
+      ? `#/${activeTab}/${linkedSessionId}`
+      : currentHashForTab(activeTab);
     if (window.location.hash !== hash) {
       window.history.pushState({ tab: activeTab }, '', hash);
     }
-  }, [activeTab]);
+  }, [activeTab, linkedSessionId, publicProfileId]);
 
   // The server is the source of truth for trial/payment status. Refresh when a
   // learner signs in or their email changes, and keep the local profile in sync.
@@ -502,6 +540,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveSubjectId,
         activeTab,
         setActiveTab,
+        linkedSessionId,
+        setLinkedSessionId,
+        publicProfileId,
         themeAccent,
         setThemeAccent,
         displayMode,

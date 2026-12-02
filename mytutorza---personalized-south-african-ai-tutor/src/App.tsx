@@ -14,6 +14,7 @@ import { StudyAgentTab } from './components/StudyAgentTab';
 import { StudyRoadmapTab } from './components/StudyRoadmapTab';
 import { ExamAgentTab } from './components/ExamAgentTab';
 import { FormulaSheetsTab } from './components/FormulaSheetsTab';
+import { PublicProfileTab } from './components/PublicProfileTab';
 import { OnboardingModal } from './components/OnboardingModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TextbookModal } from './components/TextbookModal';
@@ -31,6 +32,7 @@ const AppContent: React.FC = () => {
     isSubscriptionOpen,
     setIsSubscriptionOpen,
     refreshSubscription,
+    publicProfileId,
   } = useApp();
   const copy = regionalCopy(student?.country, student?.nation, student?.state);
 
@@ -203,27 +205,28 @@ const AppContent: React.FC = () => {
 
         {/* Tab Views */}
         <div className="mt-6">
-          {activeTab === 'tutoring' && (
+          {publicProfileId && <PublicProfileTab />}
+          {!publicProfileId && activeTab === 'tutoring' && (
             <SubscriptionGate>
               <TutoringAgentTab />
             </SubscriptionGate>
           )}
-          {activeTab === 'study' && (
+          {!publicProfileId && activeTab === 'study' && (
             <SubscriptionGate>
               <StudyAgentTab />
             </SubscriptionGate>
           )}
-          {activeTab === 'roadmap' && (
+          {!publicProfileId && activeTab === 'roadmap' && (
             <SubscriptionGate>
               <StudyRoadmapTab />
             </SubscriptionGate>
           )}
-          {activeTab === 'exam' && (
+          {!publicProfileId && activeTab === 'exam' && (
             <SubscriptionGate agent="exam">
               <ExamAgentTab />
             </SubscriptionGate>
           )}
-          {activeTab === 'formulas' && <FormulaSheetsTab />}
+          {!publicProfileId && activeTab === 'formulas' && <FormulaSheetsTab />}
         </div>
       </main>
 
