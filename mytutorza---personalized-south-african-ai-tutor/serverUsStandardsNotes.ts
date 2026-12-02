@@ -12,6 +12,8 @@
  * ============================================================================
  */
 
+import { stateProfile, stateProfileBlock } from './serverUsStateProfiles';
+
 export interface UsNotesParams {
   subject?: string;
   grade?: string;
@@ -135,7 +137,9 @@ function bandFor(grade: number, key: string): string {
 export function buildUsStandardsNotes(params: UsNotesParams): string {
   const grade = gradeNumber(params.grade);
   const key = subjectKey(params.subject);
+  const profile = stateProfile(params.state);
   const course =
+    profile.courseOverrides?.[key]?.[grade] ||
     US_COURSES[key]?.[grade] ||
     US_COURSES[key]?.[12] ||
     `Grade ${grade || 'K-12'} ${params.subject || 'coursework'}`;
@@ -152,6 +156,7 @@ export function buildUsStandardsNotes(params: UsNotesParams): string {
 US SCHOOL CURRICULUM NOTES — HARD TEACHING / RESEARCH LOCK
 --------------------------------------------------------------------------------
 Learner: US${params.state ? ` / ${params.state}` : ''}, grade ${grade || 'unknown'}, studying ${params.subject || 'the subject'}.
+${stateProfileBlock(params.state)}
 Typical course at this grade: ${course}.
 What a learner at this level is usually experiencing at school: ${sequence}.
 ${topic ? `Current locked topic: "${topic}". Keep every answer tied to this topic.` : ''}
