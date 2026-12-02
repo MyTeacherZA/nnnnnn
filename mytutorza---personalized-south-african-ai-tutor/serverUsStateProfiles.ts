@@ -36,7 +36,7 @@ const NGSS = 'Next Generation Science Standards (NGSS) or the state’s NGSS-ali
 // NOTE: States with verified explicit cards below are NOT here. Only add a
 // state here when no explicit profile exists.
 const CCSS_STATES = [
-  'Arkansas', 'California', 'Colorado', 'Idaho', 'Illinois', 'Iowa', 'Kansas', 'Kentucky',
+  'Arkansas', 'California', 'Colorado', 'Kentucky',
   'Louisiana', 'Maine', 'Maryland', 'Minnesota', 'Mississippi', 'Missouri', 'Montana',
   'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'North Dakota',
   'Oklahoma', 'Oregon', 'Rhode Island', 'South Dakota', 'Utah', 'Vermont', 'Washington',
@@ -132,8 +132,132 @@ export function stateProfile(state?: string): StateProfile {
       ],
     },
     // ------------------------------------------------------------------
-    // VERIFIED explicit profiles (Installments 7, 8, 11).
+    // VERIFIED explicit profiles (Installments 7, 8, 11, 12-16).
     // ------------------------------------------------------------------
+    idaho: {
+      framework: 'Idaho Content Standards: ELA/Literacy and Mathematics (2022; five-year cycle ending June 30, 2027) — state-revised from CCSS, not branded Common Core',
+      science: 'Idaho Content Standards: Science (2022) — NGSS-based, adopted with modifications, three-dimensional',
+      socialStudies: 'Idaho Content Standards: K-12 Social Studies (revised November 2025) — five categories: History, Geography, Economics, Civics and Government, Global Perspectives; not C3',
+      note: 'Idaho standards are statutory five-year instruments. Use 2022 ELA/math/science and 2025 social studies. Science is NGSS-based but modified — do not say "NGSS" without qualification. Social studies has five categories, not C3.',
+      doNotSay: 'Do not say Common Core for ELA/math; do not say NGSS verbatim for science; do not say C3 for social studies.',
+      assessments: {
+        elMath: 'ISAT (Idaho Standards Achievement Test) ELA and Math grades 3-8 and 11 (verified official). Four levels: Below Basic, Basic, Proficient, Advanced — Level 3+ meets standards.',
+        science: 'ISAT Science grades 5, 8, 11 only — six item clusters + twelve standalone items; three-dimensional.',
+        socialStudies: 'No statewide social studies summative; local and graduation requirements (Civics Exam for future graduates).',
+        highSchool: 'ISAT ELA/Math grade 11 is default; SAT/PSAT secondary college-readiness measures. Idaho has sought a waiver for a State Board-approved assessment list.',
+      },
+      bandFocus: {
+        'K-5': 'ELA foundational staircase; ISAT cut scores give precise targets (grade 3 ELA Level 3 begins 2432); math Number Sense/Computation; science three-dimensional only tested in grade 5; social studies five categories at every grade, grade-specific K-5.',
+        '6-8': 'Argument from sources; ratios → expressions → linear functions; science ISAT grade 8 only; social studies five categories + Historical Thinking and Geography Skills as standalone strands.',
+        '9-12': '2025 graduates: 46 credits (9 ELA, 6 math, 6 science, 5 social studies, 2 humanities, 1 health, Senior Project, Government & Civics Proficiency). Class of 2026+: 47 credits, Civics Exam, Future Readiness Project, 1 digital literacy, 2 fine arts/world languages.',
+      },
+      priorities: 'Use published ISAT scale-score ranges to set specific targets (e.g. grade 3 ELA Proficient = 2432-2489). Science ISAT only grades 5/8/11 — grades 3-4/6-7/9-10 use interim assessments only.',
+      misconceptions: [
+        'Calling Idaho ELA/math Common Core or science NGSS verbatim.',
+        'Preparing a grade 3/4 student for a summative science test that does not exist.',
+        'Treating social studies as history-only — five categories required.',
+        'Using the wrong graduation credit track (2025 vs 2026+).',
+      ],
+    },
+    illinois: {
+      framework: 'Illinois Learning Standards: ELA and Mathematics — full CCSS adopted 2010 (codified in 23 IAC Appendix D)',
+      science: 'Illinois Learning Standards: Science — full NGSS adopted January 2014',
+      socialStudies: 'Illinois Learning Standards: Social Science — C3-aligned, adopted January 2016; inquiry standards + disciplinary standards',
+      note: 'Full CCSS and full NGSS state by regulation. Social science is a state document built on C3 — call it Illinois Learning Standards: Social Science, not "C3". High school assessment changed from SAT to ACT with Writing in 2024-25.',
+      doNotSay: 'Do not call social science "C3" as the legal label. Do not prepare for a state-mandated SAT — Illinois uses ACT with Writing.',
+      assessments: {
+        elMath: 'IAR (Illinois Assessment of Readiness) ELA and Math grades 3-8 only. ELA forms: LAT+RST or NWT+RST. Math Type 1 (skills), Type 2 (reasoning), Type 3 (modeling).',
+        science: 'ISA (Illinois Science Assessment) grades 5 and 8; grade 11 science now via ACT Science section.',
+        highSchool: 'ACT with Writing grade 11 (replaced SAT beginning 2024-25). Participation required, no minimum score to graduate.',
+        socialStudies: 'No statewide summative; local and graduation requirements (2 years social studies incl. US History + 1 semester civics).',
+      },
+      bandFocus: {
+        'K-5': 'CCSS foundational staircase; IAR task models as genres (RST on both forms); informational text weighting; fraction progression; NGSS scenario-based science with domain subscores; C3 inquiry skills grade-banded.',
+        '6-8': 'RST synthesis across sources; ratios → expressions → linear functions; ISA grade 8; inquiry skills with claims and evidence.',
+        '9-12': 'State minimum 16.75 credits (districts typically 20-27): 4 ELA (2 writing-intensive), 3 math (Algebra I + geometry), 2 science (lab), 2 social studies (US History + civics semester), consumer education, FAFSA and constitution tests. ACT with Writing grade 11.',
+      },
+      priorities: '2025 unified four-level system across IAR/ACT/ISA: Below Proficient, Approaching, Proficient, Above — only Proficient/Above count. IAR math item types diagnose reasoning vs modeling gaps. Teach the Research Simulation Task (appears on both forms).',
+      misconceptions: [
+        'Preparing for a state SAT that no longer exists.',
+        'Treating "Approaching Proficient" as proficient.',
+        'Treating social science as history-only instead of inquiry + four disciplines.',
+      ],
+    },
+    indiana: {
+      framework: 'Indiana Academic Standards: ELA and Mathematics (revised 2023-24, implemented 2024-25, assessed 2025-26) — state-revised, not CCSS',
+      science: 'Indiana Academic Standards: Science (2022) — NGSS-based, three-dimensional, not NGSS verbatim',
+      socialStudies: 'Indiana Academic Standards: Social Studies (2023) — four domains: History, Civics and Government, Geography, Economics; not C3',
+      note: 'Indiana replaced CCSS in 2014. ELA/math revised 2023-24. ILEARN redesigned to a through-year model (3 checkpoints + shorter summative) in 2025-26. New 42-credit Indiana Diploma for class of 2029+.',
+      doNotSay: 'Do not say Common Core, NGSS verbatim, or C3.',
+      assessments: {
+        elMath: 'ILEARN ELA and Math grades 3-8 — through-year: 3 Checkpoints (non-scoring, diagnostic) + spring summative. Four levels: Below, Approaching, At, Above Proficiency.',
+        science: 'ILEARN Science grades 4 and 6 (CAT, phenomenon-based, three-dimensional) + Biology ECA.',
+        socialStudies: 'ILEARN Social Studies grade 5 only (fixed-form, four domains) + optional U.S. Government ECA.',
+        highSchool: 'SAT School Day grade 11 — federal accountability + graduation pathway (EBRW 480, Math 530 college-ready benchmarks).',
+      },
+      bandFocus: {
+        'K-5': 'Four ELA reporting categories (Reading Foundations, Reading Comprehension, Writing, Communication & Collaboration); persuasive writing prompt grades 3-5; math Number Sense/Computation dominant, no calculator grades 3-5; science only tested grade 4; social studies four domains, essential standards marked "E".',
+        '6-8': 'Argumentative writing prompt; ratios/proportional reasoning; Desmos calculators on some items; science only tested grade 6; no statewide social studies summative in 6-8.',
+        '9-12': 'New Indiana Diploma (class of 2029+): 42 credits — 8 ELA (incl Communication 1), 7 Math (incl Personal Finance 1), 7 Science/Tech/Engineering (incl CS 1), 5 Social Studies (US History 2, US Gov 1, World Perspectives 2), 2 PE/Health, 1 College & Careers, 12 electives. Plus postsecondary readiness competency.',
+      },
+      priorities: 'Use the published ILEARN cut scores (e.g. grade 5 social studies At Proficiency 450-503). Use Checkpoints formatively. Prioritize essential standards ("E"). Grades 3-5 no calculator — build fluency.',
+      misconceptions: [
+        'Calling Indiana standards Common Core / NGSS / C3.',
+        'Preparing for a science or social studies summative at an untested grade.',
+        'Using the old 40-credit Core 40 diploma for class of 2029+.',
+        'Letting students depend on calculators in grades 3-5.',
+      ],
+    },
+    iowa: {
+      framework: 'Iowa Academic Standards: ELA and Mathematics (adopted 2024, implemented 2024-25) — state-revised; originally CCSS in 2010 but current document is 2024',
+      science: 'Iowa Academic Standards: Science (adopted 2015, revised May 2025) — NGSS-based three-dimensional performance expectations',
+      socialStudies: 'Iowa Academic Standards: Social Studies — C3-aligned inquiry arc with compelling/supporting questions',
+      note: 'CORRECTION: The statewide assessment ISASP is being REPLACED by the "Iowa Learning Expectations and Academic Development Assessment" (Iowa LEAD), first administered spring 2026, aligned to the 2024 standards. Four new achievement levels: Below, Approaching, Meeting, Exceeding Grade-Level Expectations. Science currently grades 5, 8, 10 (moving to 5, 8, 11 in 2027). Local-control state for graduation credits.',
+      doNotSay: 'Do not say Common Core for ELA/math (2024 Iowa standards are current). Do not call social studies "C3" as the legal label. Do not treat old ISASP "Proficient" and new Iowa LEAD "Meeting" labels as interchangeable.',
+      assessments: {
+        elMath: 'Iowa LEAD (replacing ISASP from spring 2026) ELA and Math grades 3-11. Domain scores and Depth of Knowledge (DOK) scores reported.',
+        science: 'Iowa LEAD Science grades 5, 8, 10 ( grades 5, 8, 11 from 2027) — three-dimensional, phenomenon-based.',
+        socialStudies: 'No statewide summative; local and graduation requirements.',
+        highSchool: 'Iowa LEAD ELA/Math grades 9-11; science grade 10 (11 from 2027).',
+      },
+      bandFocus: {
+        'K-5': '2024 standards with anchor standards; informational text 55-65% of IAR/LEAD blueprint; cluster emphasis in math; science phenomenon-based; C3 inquiry with compelling questions.',
+        '6-8': 'Informational text structure; ratios → expressions → linear functions; DOK scores reveal recall vs application; science grade 8; inquiry with claims and evidence.',
+        '9-12': 'State minimum "4-3-3-3": 4 years ELA, 3 math, 3 science, 3 social studies (incl 1 American History + 0.5 U.S. Government), PE each semester. Districts add their own totals (often 48-50 credits). A computer science course may count as math.',
+      },
+      priorities: 'Use domain and DOK scores diagnostically — a "Meeting" overall student may be Low in a specific domain or DOK 1-only. Confirm which performance-level framework the score report uses (old 3-level vs new 4-level). Ask the district for exact credit requirements.',
+      misconceptions: [
+        'Calling the 2024 ELA/math standards Common Core.',
+        'Using old ISASP Proficient / Not-Yet-Proficient labels interchangeably with new Iowa LEAD labels.',
+        'Assuming a single statewide credit count — Iowa is local-control.',
+        'Preparing grade 3/4 students for a summative science test.',
+      ],
+    },
+    kansas: {
+      framework: 'Kansas Standards for English Language Arts (2023) — state-revised with structured literacy; 2017 Kansas Mathematics Standards — state-revised from CCSS',
+      science: 'Kansas Science Standards — full NGSS adopted 2013, three-dimensional',
+      socialStudies: 'Kansas History, Government, and Social Studies Standards (2020) — five standards, inquiry-based; C3-informed but not C3-adopted',
+      note: 'Do not say Common Core. ELA is the 2023 Kansas Standards (structured literacy, not 2017 KCCRS); math is 2017. Science is NGSS (accurate). HGSS is a classroom-based assessment model — there is NO statewide social studies summative test.',
+      doNotSay: 'Do not call ELA/math Common Core; do not call HGSS "C3" as the legal label; do not promise a statewide social studies test.',
+      assessments: {
+        elMath: 'KAP ELA and Math grades 3-8 and 10 only — two sessions of 45-60 min. Four levels: Limited (1), Basic (2), College and Career Ready (3), Advanced (4). Level 2 is at grade level but not on track.',
+        science: 'KAP Science grades 5, 8, 11 — NGSS-aligned, three-dimensional, two 45-min sessions.',
+        socialStudies: 'HGSS Classroom-Based Assessment at grades 4, 7, and one of 10/11/12 — inquiry products scored with the HGSS Student Friendly Rubric. NOT a statewide summative test.',
+        highSchool: 'KAP ELA/Math grade 10 only. No KAP in grades 9, 11, 12.',
+      },
+      bandFocus: {
+        'K-5': 'Structured literacy (semantics, syntax, morphology); math cluster-organized with KAP cluster map; NGSS science only tested grade 5; HGSS five standards with a Focus Standard per grade and inquiry products by end of 3-5 band.',
+        '6-8': 'Informational text and argument; ratios → expressions → linear functions with cluster diagnosis; KAP science grade 8; HGSS inquiry products by end of 6-8 band.',
+        '9-12': 'State minimum 21 units (classes 2025-2027): 4 ELA, 3 History/Government, 3 Science (1 lab), 3 Math, 1 PE/Health, 1 Fine Arts, 6 electives. Class of 2028: 3.5 ELA + 0.5 communication, 0.5 PE + 0.5 health. Districts add requirements.',
+      },
+      priorities: 'Use KAP Level 3 (College and Career Ready) as target on the 220-380 scale. Use the KAP Predictive Interim Cluster Map for math. Science three-dimensional. HGSS is an inquiry PRODUCT — teach to the Student Friendly Rubric, not recall items.',
+      misconceptions: [
+        'Calling Kansas ELA 2017 KCCRS or math Common Core.',
+        'Preparing for a statewide social studies test that does not exist.',
+        'Treating KAP Level 2 as proficiency — it is at grade level but not college/career ready.',
+        'Assuming a single credit count — districts add requirements and class of 2028 differs.',
+      ],
+    },
     connecticut: {
       framework: 'Connecticut Core Standards (CT Core Standards) for ELA and Mathematics — full CCSS adopted July 2010',
       science: 'Connecticut Next Generation Science Standards (CT NGSS) — full NGSS adopted November 2015',
