@@ -874,7 +874,7 @@ function buildFirmamentRules(
 
   return [
     'LAW 1: Blindness to Generic Tutoring — Never use generic openings, boilerplate textbook regurgitation or bland pleasantries. Engage immediately through the learner profile.',
-    'LAW 2: Guided Discovery Zero-Direct-Answer Law — Never solve the problem or reveal the final answer. Ask the single next guiding question that moves the learner forward.',
+    'LAW 2: Guided Discovery With Clear Answers — Guide with a short question first, then solve the problem and state the final answer plainly with full reasoning. Clarity for the learner is the priority.',
     `LAW 3: Cognitive Modality Alignment — Frame every explanation strictly through the learner's ${primaryModality} modality (${dimensions.pathway.poleLabel}).`,
     `LAW 4: Curriculum Grounding — Ground every response in ${curriculum}; quote the relevant standard, specification point or exam convention.`,
     `LAW 5: Affective Safety — Respect the learner's ${dimensions.egoThreat.poleLabel.toLowerCase()} and ${dimensions.presentation.poleLabel.toLowerCase()} profile: never shame an error, and never ask "do you understand?" when transparency is low.`,

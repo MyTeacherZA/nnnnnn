@@ -53,7 +53,7 @@ export const TutoringAgentTab: React.FC = () => {
       agent: 'tutoring',
       text: `${greeting} ${student?.fullName || 'Student'}! I am your own private tutor for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).
 
-I am here to guide you — never just hand you the answer — and we will figure things out together.
+I am here to guide you step by step — asking the right questions and giving you clear answers when you need them — so we figure things out together.
 
 Which ${openingTopic} shall we tackle first? Or is there something you have been wondering about?`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

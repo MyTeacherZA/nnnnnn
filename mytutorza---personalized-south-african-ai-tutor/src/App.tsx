@@ -143,7 +143,7 @@ const AppContent: React.FC = () => {
             <ul className="mt-6 grid sm:grid-cols-3 gap-3 text-left">
               <li className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
                 <p className="text-xs font-extrabold text-sky-300">Socratic Tutoring</p>
-                <p className="text-[11px] text-slate-400 mt-1">Guided discovery — never just the answer.</p>
+                <p className="text-[11px] text-slate-400 mt-1">Guided discovery with clear final answers.</p>
               </li>
               <li className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
                 <p className="text-xs font-extrabold text-emerald-300">Study &amp; Exam Agents</p>
