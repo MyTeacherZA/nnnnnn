@@ -33,11 +33,10 @@ export interface StateProfile {
 const CCSS = 'Common Core State Standards (CCSS) or that state’s CCSS-aligned equivalent';
 const NGSS = 'Next Generation Science Standards (NGSS) or the state’s NGSS-aligned science standards';
 
-// NOTE: Alabama, Alaska and Arizona are NOT here — they have verified explicit
-// profiles below. Only add a state here when no explicit profile exists.
+// NOTE: States with verified explicit cards below are NOT here. Only add a
+// state here when no explicit profile exists.
 const CCSS_STATES = [
-  'Arkansas', 'California', 'Colorado', 'Connecticut',
-  'Delaware', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Iowa', 'Kansas', 'Kentucky',
+  'Arkansas', 'California', 'Colorado', 'Idaho', 'Illinois', 'Iowa', 'Kansas', 'Kentucky',
   'Louisiana', 'Maine', 'Maryland', 'Minnesota', 'Mississippi', 'Missouri', 'Montana',
   'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'North Dakota',
   'Oklahoma', 'Oregon', 'Rhode Island', 'South Dakota', 'Utah', 'Vermont', 'Washington',
@@ -133,6 +132,81 @@ export function stateProfile(state?: string): StateProfile {
       ],
     },
     // ------------------------------------------------------------------
+    // VERIFIED explicit profiles (Installments 7, 8, 11).
+    // ------------------------------------------------------------------
+    connecticut: {
+      framework: 'Connecticut Core Standards (CT Core Standards) for ELA and Mathematics — full CCSS adopted July 2010',
+      science: 'Connecticut Next Generation Science Standards (CT NGSS) — full NGSS adopted November 2015',
+      socialStudies: 'Connecticut Elementary and Secondary Social Studies Standards (2023) — C3-aligned (not the superseded 2015 frameworks)',
+      note: 'Connecticut is a full CCSS state for ELA/math and full NGSS for science — legally accurate to say Common Core and NGSS here. Social studies: use the 2023 standards, not the older 2015 frameworks.',
+      doNotSay: 'Do not confuse the 2023 social studies standards with the 2015 Connecticut Social Studies Frameworks.',
+      assessments: {
+        elMath: 'Smarter Balanced ELA and Math grades 3–8 only (CAT + performance task). No Smarter Balanced in high school.',
+        science: 'NGSS Assessment grades 5, 8, 11 — reports residual-based results at DCI and SEP level.',
+        highSchool: 'Connecticut SAT School Day grade 11 is the high school ELA/math accountability measure (also a college entrance exam).',
+        socialStudies: 'No statewide social studies summative; local and graduation-credit driven.',
+      },
+      bandFocus: {
+        'K-5': 'ELA Foundational Skills staircase; Smarter Balanced performance task from grade 3; math Major Work 65–85% of instructional time; grade 3 fractions limited to denominators 2,3,4,6,8; NGSS science storylines; social studies grade themes K communities → 3 CT & local history → 4 US geography → 5 US History I.',
+        '6-8': 'Disciplinary literacy via grades 6–12 Literacy standards; argument writing from sources; ratios → expressions → linear functions; grade 8 NGSS; social studies: 6–7 World Regional Studies I/II, 8 US History II.',
+        '9-12': '25 credits: 9 humanities (4 ELA, 3 social studies incl. 1 American history + 0.5 civics, 1 fine arts, 1 humanities elective), 9 STEM (4 math incl. Algebra I, Geometry, Algebra II or probability/statistics; 3 science incl. life + physical), 1 PE, 1 health, 1 world language. Class of 2027 adds 0.5 Personal Financial Management & Financial Literacy.',
+      },
+      priorities: 'Smarter Balanced performance tasks require synthesis across sources in extended writing. NGSS residual reporting lets the tutor target a specific DCI or SEP. Ask the student’s graduating class before advising on courses.',
+      misconceptions: [
+        'Preparing a Connecticut high-school student for Smarter Balanced (it ends at grade 8; SAT grade 11 is the measure).',
+        'Using the 2015 social studies frameworks instead of the 2023 standards.',
+        'Pushing grade 3 students into fractions with denominators beyond 2,3,4,6,8.',
+      ],
+    },
+    delaware: {
+      framework: 'Delaware Content Standards: ELA and Mathematics — full CCSS effective 2010–11 (14 DE Admin. Code 501)',
+      science: 'Delaware Content Standards: Science (NGSS) — full NGSS effective 2013–14; Delaware was an NGSS partner state',
+      socialStudies: 'Delaware Content Standards: Social Studies — state-specific, grade clusters K–3, 4–5, 6–8, 9–12 with end-of-cluster expectations; NOT C3-cited',
+      note: 'Delaware is full CCSS (ELA/math) and full NGSS (science) by regulation. Social studies is state-specific and cluster-based — do not use C3 language.',
+      doNotSay: 'Do not tell a Delaware student their social studies standards are C3.',
+      assessments: {
+        elMath: 'Smarter Balanced ELA and Math grades 3–8 (CAT + performance task); SAT grade 11; PSAT grades 9–10 for growth.',
+        science: 'DCAS Science Integrative Transfer Assessment grades 5, 8, and high school Biology — applies knowledge to unique real-life problems.',
+        socialStudies: 'DCAS Social Studies grades 4, 7, and U.S. History EOC (administered whenever the course is taken). No Grade 5/6/8/9/10/12 social studies test.',
+        highSchool: 'SAT grade 11 is the ELA/math measure. DCAS Biology and U.S. History EOCs.',
+      },
+      bandFocus: {
+        'K-5': 'CCSS foundational skills staircase; end-of-cluster expectations define K–3 and 4–5 destinations; grade 4 DCAS is first social studies accountability point; Delaware-specific content (e.g. Ona Judge) is core.',
+        '6-8': 'Ratios → expressions → linear functions; grade 8 DCAS science ITA; grade 7 DCAS social studies; discipline literacy via grades 6–12 Literacy standards.',
+        '9-12': '24 credits: 4 ELA, 4 math (Geometry, Algebra I, Algebra II or Integrated Math III), 3 science (Biology required), 3 social studies (U.S. History required), 2 world language (same language or Novice-high proficiency), 1 PE, 0.5 health, 3 career pathway, 3.5 electives. A senior-year math credit is mandatory.',
+      },
+      priorities: 'Respect NGSS assessment boundaries (e.g. 5-PS1-1 excludes atomic-scale mechanisms). The ITA requires transfer to real-life scenarios, not fact recall. Social studies accountability is only grades 4, 7 and U.S. History EOC.',
+      misconceptions: [
+        'Preparing for a nonexistent grade 5/6/8 social studies state test.',
+        'Using C3 framing for Delaware social studies.',
+        'Teaching beyond NGSS assessment boundaries.',
+      ],
+    },
+    hawaii: {
+      framework: 'Hawaiʻi Common Core Standards for ELA and Mathematics — full CCSS (ELA revised standards implemented 2025–26)',
+      science: 'Next Generation Science Standards (NGSS) — adopted February 2016',
+      socialStudies: 'Hawaiʻi Core Standards for Social Studies (HCSSS) — C3-aligned, adopted October 2018, written by Hawaii educators',
+      note: 'Single statewide district (HIDOE). Social studies standards are HCSSS, built on C3 but not "C3" itself. Hawaiian history and culture are core content.',
+      doNotSay: 'Do not call the social studies standards "C3" — they are HCSSS.',
+      assessments: {
+        elMath: 'Smarter Balanced ELA and Math grades 3–8 and 11 only. Confirm the current blueprint — shortened blueprints with omitted math Performance Tasks have been used.',
+        science: 'Hawaii State Science (NGSS) Assessment grades 5, 8, and Biology 1 EOC. Six item clusters + twelve standalone items.',
+        socialStudies: 'No statewide social studies summative; local and graduation-credit driven.',
+        highSchool: 'Smarter Balanced grade 11 is the only high-school ELA/math statewide test; Biology 1 EOC for science.',
+      },
+      bandFocus: {
+        'K-5': 'CCSS foundational staircase; Performance Task genre from grade 3; NGSS cluster-based science (grade 5 blueprint lists 5-PS1-1–4, 5-PS2); HCSSS inquiry with Hawaiian history and culture as core.',
+        '6-8': 'Argument writing from sources; ratios → expressions → linear functions; grade 8 HSA science; HCSSS inquiry continuing with Hawaiian content integrated.',
+        '9-12': '24 credits: 4 ELA (incl. Expository Writing 0.5), 4 social studies (U.S. History & Government, World History & Culture, Modern History of Hawaiʻi 0.5, Participation in a Democracy 0.5, elective), 3 math (Algebra 1, Geometry, elective), 3 science (Biology 1 + 2), 2 world language/fine arts/CTE/JROTC, 1 PE, 0.5 health, 0.5 Personal Transition Plan, 6 electives. Academic Honors needs 4 math incl. Algebra 2 and a beyond-Algebra-2 course.',
+      },
+      priorities: 'HSA science uses item clusters — practise multi-question scenario tasks. Modern History of Hawaiʻi and Participation in a Democracy are graduation requirements. Hawaiian sovereignty and identity are core content.',
+      misconceptions: [
+        'Calling HCSSS "C3".',
+        'Treating Hawaiian history and culture as supplementary rather than core.',
+        'Over-investing in math Performance Task strategy when the current blueprint omits it.',
+      ],
+    },
+    // ------------------------------------------------------------------
     // States with genuinely distinct framework families.
     // ------------------------------------------------------------------
     texas: {
@@ -146,11 +220,29 @@ export function stateProfile(state?: string): StateProfile {
       },
     },
     florida: {
-      framework: 'Florida B.E.S.T. Standards (math and ELA)',
-      science: 'Florida Next Generation Sunshine State Standards for Science',
-      socialStudies: 'Florida Next Generation Sunshine State Standards for Social Studies',
-      note: 'Florida replaced Common Core with B.E.S.T. Standards; FAST assessment conventions.',
-      doNotSay: 'Do not call these Common Core standards.',
+      framework: 'B.E.S.T. Standards for ELA and Mathematics (adopted 2020) — explicitly replaced Common Core',
+      science: 'Next Generation Sunshine State Standards (NGSSS) for Science — not NGSS',
+      socialStudies: 'Florida State Academic Standards for Social Studies (NGSSS, 2024 edition) — not C3',
+      note: 'Florida is a fully independent-standards state. B.E.S.T. is not CCSS; NGSSS is not NGSS and not C3. Benchmark codes are the diagnostic tool: MA.912.AR.2.5 (B.E.S.T. math), SC.912.L.14.3 / SS.912.A.1.2 (NGSSS).',
+      doNotSay: 'Never say Common Core, NGSS or C3 in a Florida context. Say B.E.S.T. for ELA/math and NGSSS for science/social studies.',
+      assessments: {
+        elMath: 'FAST (Florida Assessment of Student Thinking): ELA Reading grades 3-10, Math grades 3-8. Three windows: PM1 (Aug-Sep, baseline), PM2 (Dec-Jan, diagnostic), PM3 (May, accountability score).',
+        science: 'Statewide Science Assessment grades 5 and 8; Biology 1 EOC (30% of course grade).',
+        socialStudies: 'Civics EOC grade 7 (passing required to advance to grade 9); U.S. History EOC grade 11.',
+        highSchool: 'Grade 10 FAST ELA (Level 3+) and Algebra 1 EOC (Level 3+, or ACT Math 16 / SAT Math 420 / PERT concordant) are graduation requirements. Geometry EOC 30% of course grade.',
+      },
+      bandFocus: {
+        'K-5': 'B.E.S.T. Foundations strand (K-5 staircase, cursive writing grades 3-5); direct-application math with Financial Literacy strand from grade 5; NGSSS science with Nature of Science; NGSSS social studies strands incl. African American History, Holocaust Education, Financial Literacy from grade 4.',
+        '6-8': 'Rhetoric strand begins grade 6; FAST math procedural fluency; NGSSS science grade 8; Civics EOC grade 7 is the key accountability point.',
+        '9-12': '24-credit diploma: 4 ELA, 4 math (Algebra 1 + Geometry), 3 science (Biology 1), 3 social studies (World History, U.S. History, U.S. Government 0.5, Economics with Financial Literacy 0.5), 1 fine arts/CTE, 1 PE, 8 electives. Grade 10 FAST ELA and Algebra 1 EOC required.',
+      },
+      priorities: 'FAST Level 3 = "On Grade Level" and the graduation line. PM1/PM2 are diagnostics — intervene before PM3. EOCs are 30% of final course grade.',
+      misconceptions: [
+        'Calling B.E.S.T. Common Core, or NGSSS NGSS/C3.',
+        'Treating FAST as a single spring test rather than three progress-monitoring windows.',
+        'Teaching beyond NGSS assessment boundaries (e.g. atomic-scale mechanisms in 5-PS1-1, which are explicitly excluded).',
+        'Ignoring Nature of Science benchmarks in NGSSS science.',
+      ],
       courseOverrides: {
         math: { 9: 'Algebra I (B.E.S.T.)', 10: 'Geometry (B.E.S.T.)', 11: 'Algebra II (B.E.S.T.)', 12: 'Precalculus / AP Calculus (B.E.S.T.-aligned)' },
       },
@@ -203,9 +295,28 @@ export function stateProfile(state?: string): StateProfile {
       socialStudies: 'Ohio Learning Standards for Social Studies',
     },
     georgia: {
-      framework: 'Georgia Standards of Excellence',
-      science: 'Georgia Standards of Excellence for Science',
-      socialStudies: 'Georgia Standards of Excellence for Social Studies',
+      framework: 'Georgia K–12 English Language Arts Standards (approved 2023, fully implemented 2025–26) and Georgia K–12 Mathematics Standards (adopted 2021, implemented 2023–24) — GSE ELA is deprecated',
+      science: 'Georgia Standards of Excellence (GSE) for Science — three-dimensional, implemented 2017–18',
+      socialStudies: 'Georgia Standards of Excellence (GSE) for Social Studies',
+      note: 'Georgia is mid-transition. ELA changed in 2025–26 and math in 2023–24. Check the student’s materials for outdated GSE ELA or pre-2021 math. Never call these Common Core.',
+      doNotSay: 'Do not call ELA "GSE ELA" (deprecated) or any of these Common Core.',
+      assessments: {
+        elMath: 'Georgia Milestones EOG ELA and Math grades 3–8 (ELA revised 2025–26). EOC American Literature & Composition; Algebra: Concepts & Connections; Geometry: Concepts & Connections.',
+        science: 'Georgia Milestones EOG Science grades 5 and 8; EOC Biology.',
+        socialStudies: 'Georgia Milestones EOG Social Studies grade 8 only; EOC United States History.',
+        highSchool: 'EOCs are the final exam for their courses and count toward course grade via Grade Conversion Score. Four achievement levels: Beginning, Developing, Proficient, Distinguished Learner.',
+      },
+      bandFocus: {
+        'K-5': 'Science of Reading-aligned ELA with Extended Writing Tasks in grades 3 and 5; flexible math strategies over a single algorithm; GSE science through phenomena; GSE social studies strands incl. map-and-globe and information-processing skills.',
+        '6-8': 'Arguments from sources; proportional reasoning then linear functions; GSE science grade 8; grade 8 social studies EOG is the only middle-school social studies test.',
+        '9-12': '23 credits: 4 ELA, 4 math (Algebra, Geometry, Advanced Algebra + 1), 4 science (Biology, Physical Science/Physics, Chemistry/Earth Systems/Environmental + 1), 3 social studies (World History, U.S. History, American Government 0.5, Personal Finance & Economics 0.5), 3 CTAE/Fine Arts/World Language, 1 Health/PE, 4 electives. Four-year college admission needs two units of the same world language.',
+      },
+      priorities: 'EOC preparation is course-grade preparation. Use the Georgia Milestones blueprint to allocate review time by reporting category. Proficient Learner is the grade-level target.',
+      misconceptions: [
+        'Using deprecated GSE ELA materials in a 2025–26 classroom.',
+        'Treating Georgia math as Common Core-derived when it is the 2021 state-specific standard.',
+        'Reciting dates instead of analysing primary sources on the grade 8 social studies EOG and U.S. History EOC.',
+      ],
     },
     tennessee: {
       framework: 'Tennessee Academic Standards',
