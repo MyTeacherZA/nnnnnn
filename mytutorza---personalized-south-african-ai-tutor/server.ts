@@ -723,6 +723,23 @@ app.get('/api/ai/diagnostic', async (req: Request, res: Response) => {
   }
 });
 
+app.get('/api/memory/status', async (req: Request, res: Response) => {
+  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const client = getServiceSupabaseClient();
+  if (!client || !email) return res.json({ enabled: voyageConfigured(), personal: 0, regional: 0 });
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) return res.json({ enabled: voyageConfigured(), personal: 0, regional: 0 });
+    const [{ count: personal }, { count: regional }] = await Promise.all([
+      client.from('question_memory').select('id', { count: 'exact', head: true }).eq('user_id', profile.id),
+      client.from('question_memory').select('id', { count: 'exact', head: true }).is('user_id', null),
+    ]);
+    return res.json({ enabled: voyageConfigured(), personal: personal || 0, regional: regional || 0 });
+  } catch {
+    return res.json({ enabled: voyageConfigured(), personal: 0, regional: 0 });
+  }
+});
+
 app.get('/api/health', (req: Request, res: Response) => {
   res.json({
     status: 'online',
@@ -1068,9 +1085,19 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
       return null;
     };
 
-    const [learningHistory, resolvedSource] = await Promise.all([
+    const [learningHistory, resolvedSource, memoryContext] = await Promise.all([
       getLearningHistory(email, cleanSubject),
       resolveSource(),
+      recallQuestionMemory({
+        email,
+        question: cleanMessage,
+        topic: cleanTopic,
+        subject: cleanSubject,
+        grade: cleanGrade,
+        country,
+        state,
+        nation,
+      }),
     ]);
 
     let sessionSource: { id?: string; name: string; text: string; tableOfContents?: any[] } | null =
@@ -1180,6 +1207,7 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
     });
 
     systemInstruction += `\n\n${buildLearningHistoryBlock(learningHistory)}`;
+    if (memoryContext) systemInstruction += memoryContext;
     systemInstruction += `
 
 TUTORING AGENT ROLE LOCK (NON-NEGOTIABLE):
@@ -1368,6 +1396,24 @@ ${snippetBlock}
         sessionSource ? `I have "${sessionSource.name}" loaded as our source. ` : ''
       }What is the first definition, rule or step you would write down for it?`;
       replySource = 'topic-locked-fallback';
+    }
+
+    // Long-term semantic memory: store this Q&A so the tutor gets more
+    // precise and personalised over time (personal + region-scoped).
+    if (replySource !== 'topic-locked-fallback') {
+      void saveQuestionMemory({
+        email,
+        question: cleanMessage,
+        answer: reply,
+        topic: cleanTopic,
+        subject: cleanSubject,
+        grade: cleanGrade,
+        country,
+        state,
+        nation,
+        firmamentProfile,
+        agent: 'tutoring',
+      });
     }
 
     // Trial metering: count the AI reply that was actually delivered.
@@ -2862,6 +2908,169 @@ async function retrieveDocumentChunks(
   } catch (err: any) {
     console.warn('retrieveDocumentChunks failed:', err?.message || err);
     return [];
+  }
+}
+
+// ---------------------------------------------------------------------
+// SEMANTIC QUESTION MEMORY — long-term, region-scoped Q&A memory
+// Personal rows (user_id set) + shared regional rows (user_id NULL).
+// No TTL: this is the "gets smarter over time" layer.
+// ---------------------------------------------------------------------
+function firmamentSignature(profile: any): string {
+  if (!profile) return '';
+  const dims = profile.dimensions || profile.cognitiveVector?.dimensions || {};
+  const parts = [
+    profile.mercury?.element || '',
+    profile.cognitiveVector?.primaryModality || '',
+    profile.cognitiveVector?.secondaryModality || '',
+    profile.lifePath?.archetype || '',
+    Object.keys(dims)
+      .sort()
+      .map((k) => `${k}:${dims[k]?.poleLabel || dims[k]?.score || ''}`)
+      .join(','),
+  ];
+  return createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 24);
+}
+
+function memoryEmbeddingText(question: string, topic: string, subject: string): string {
+  return `${topic || ''} ${subject || ''} ${question || ''}`
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 2000);
+}
+
+async function recallQuestionMemory(params: {
+  email: string;
+  question: string;
+  topic: string;
+  subject: string;
+  grade: string;
+  country: string;
+  state: string;
+  nation: string;
+}): Promise<string> {
+  if (!voyageConfigured()) return '';
+  const client = getServiceSupabaseClient();
+  if (!client || !params.email || !params.question) return '';
+  try {
+    const profile = await findProfileByEmail(client, params.email);
+    if (!profile?.id) return '';
+    const embedding = await embedOne(memoryEmbeddingText(params.question, params.topic, params.subject));
+    if (!embedding) return '';
+    const { data, error } = await client.rpc('match_question_memory', {
+      query_embedding: embedding,
+      match_count: 5,
+      p_user_id: profile.id,
+      p_country: params.country || 'US',
+      p_state: params.state || '',
+      p_nation: params.nation || '',
+      p_subject: params.subject || null,
+      p_grade: params.grade || null,
+    });
+    if (error || !Array.isArray(data) || data.length === 0) return '';
+    const MIN_SIMILARITY = 0.72;
+    const picked = (data as any[]).filter((r) => Number(r.similarity || 0) >= MIN_SIMILARITY);
+    if (!picked.length) return '';
+
+    const blocks = picked.map((r) => {
+      const tag = r.is_personal
+        ? 'from your own earlier learning'
+        : 'from learners studying the same curriculum in your region';
+      return `- ${tag}: "${String(r.question || '').slice(0, 280)}"\n  Explanation: ${String(r.answer || '').slice(0, 700)}`;
+    });
+
+    // Reinforce the memories actually used (background, best-effort).
+    void (async () => {
+      for (const r of picked) {
+        await client
+          .from('question_memory')
+          .update({ use_count: (Number(r.use_count) || 0) + 1, updated_at: new Date().toISOString() })
+          .eq('id', r.id);
+      }
+    })();
+
+    return `\n\nRELEVANT PRIOR EXPLANATIONS (semantic memory — use these to stay precise and consistent; reuse the reasoning where it fits, but still answer THIS question directly):\n${blocks.join('\n')}\n`;
+  } catch (err: any) {
+    console.warn('recallQuestionMemory failed:', err?.message || err);
+    return '';
+  }
+}
+
+async function saveQuestionMemory(params: {
+  email: string;
+  question: string;
+  answer: string;
+  topic: string;
+  subject: string;
+  grade: string;
+  country: string;
+  state: string;
+  nation: string;
+  firmamentProfile?: any;
+  agent?: string;
+}): Promise<void> {
+  if (!voyageConfigured()) return;
+  const client = getServiceSupabaseClient();
+  if (!client || !params.email || !params.question || !params.answer) return;
+  try {
+    const profile = await findProfileByEmail(client, params.email);
+    if (!profile?.id) return;
+    const embedding = await embedOne(memoryEmbeddingText(params.question, params.topic, params.subject));
+    if (!embedding) return;
+    const questionHash = createHash('sha256')
+      .update(String(params.question).trim().toLowerCase())
+      .digest('hex')
+      .slice(0, 32);
+    const now = new Date().toISOString();
+    const base = {
+      email: params.email,
+      country: params.country || 'US',
+      state: params.state || '',
+      nation: params.nation || '',
+      subject: params.subject || '',
+      grade: params.grade || '',
+      topic: params.topic || '',
+      question: String(params.question).slice(0, 2000),
+      question_hash: questionHash,
+      answer: String(params.answer).slice(0, 4000),
+      embedding,
+      agent: params.agent || 'tutoring',
+      firmament_signature: firmamentSignature(params.firmamentProfile),
+      updated_at: now,
+    };
+
+    // 1. Personal row — one per learner per question.
+    const { error: personalError } = await client
+      .from('question_memory')
+      .upsert({ ...base, user_id: profile.id }, { onConflict: 'user_id,question_hash' });
+    if (personalError) console.warn('question_memory personal upsert failed:', personalError.message);
+
+    // 2. Shared regional row — one per region/subject/grade/question.
+    //    Manual select-then-write because the unique index is partial (user_id IS NULL).
+    const { data: existing } = await client
+      .from('question_memory')
+      .select('id, use_count')
+      .is('user_id', null)
+      .eq('country', base.country)
+      .eq('state', base.state)
+      .eq('nation', base.nation)
+      .eq('subject', base.subject)
+      .eq('grade', base.grade)
+      .eq('question_hash', questionHash)
+      .maybeSingle();
+    if (existing?.id) {
+      await client
+        .from('question_memory')
+        .update({ ...base, use_count: Number(existing.use_count) || 0 })
+        .eq('id', existing.id);
+    } else {
+      const { error: regionalError } = await client
+        .from('question_memory')
+        .insert({ ...base, user_id: null });
+      if (regionalError) console.warn('question_memory regional insert failed:', regionalError.message);
+    }
+  } catch (err: any) {
+    console.warn('saveQuestionMemory failed:', err?.message || err);
   }
 }
 
