@@ -566,27 +566,6 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
     }
   };
 
-  const samplePrompts = lockedTopic
-    ? [
-        `What is the key concept behind ${lockedTopic}?`,
-        `Give me a practice problem on ${lockedTopic}`,
-        `What are common mistakes with ${lockedTopic}?`,
-        `How does ${lockedTopic} connect to what I learned before?`,
-        `Test my understanding of ${lockedTopic}`,
-      ]
-    : [
-        student?.country === 'US'
-          ? 'an everyday American context'
-          : student?.country === 'UK'
-            ? 'a UK context'
-            : 'a real-world South African analogy',
-        'Test my pre-requisite knowledge on this topic first',
-        'I got stuck on a past-paper question, guide me step-by-step',
-        `Explain the most common ${
-          learnerCountry === 'UK' ? 'exam-board' : learnerCountry === 'US' ? 'state/AP' : 'DBE'
-        } traps in ${activeSubject?.name || 'this subject'}`,
-      ];
-
   return (
     <div className={isFullscreen ? 'fixed inset-0 z-50 bg-slate-950 p-4 overflow-y-auto' : 'grid grid-cols-1 lg:grid-cols-12 gap-4'}>
       {/* Left Chat Window (9 cols) */}
@@ -965,22 +944,6 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             </div>
           )}
           <div ref={messagesEndRef} />
-        </div>
-
-        {/* Prompt Suggestions */}
-        <div className="px-4 py-2 bg-slate-950/60 border-t border-slate-800/80 flex items-center gap-2 overflow-x-auto no-scrollbar">
-          <span className="text-[10px] uppercase font-bold text-slate-400 shrink-0">
-            Suggested:
-          </span>
-          {samplePrompts.map((p, idx) => (
-            <button
-              key={idx}
-              onClick={() => handleSend(p)}
-              className="text-xs bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 px-2.5 py-1 rounded-full whitespace-nowrap transition-colors shrink-0"
-            >
-              {p}
-            </button>
-          ))}
         </div>
 
         {/* Chat Input & Decorative Send Button */}
