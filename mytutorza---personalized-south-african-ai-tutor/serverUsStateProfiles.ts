@@ -36,8 +36,7 @@ const NGSS = 'Next Generation Science Standards (NGSS) or the state’s NGSS-ali
 // NOTE: States with verified explicit cards below are NOT here. Only add a
 // state here when no explicit profile exists.
 const CCSS_STATES = [
-  'Arkansas', 'California', 'Colorado', 'Kentucky',
-  'Louisiana', 'Maine', 'Maryland', 'Minnesota', 'Mississippi', 'Missouri', 'Montana',
+  'Arkansas', 'California', 'Colorado', 'Minnesota', 'Mississippi', 'Missouri', 'Montana',
   'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'North Dakota',
   'Oklahoma', 'Oregon', 'Rhode Island', 'South Dakota', 'Utah', 'Vermont', 'Washington',
   'West Virginia', 'Wisconsin', 'Wyoming',
@@ -132,7 +131,7 @@ export function stateProfile(state?: string): StateProfile {
       ],
     },
     // ------------------------------------------------------------------
-    // VERIFIED explicit profiles (Installments 7, 8, 11, 12-16).
+    // VERIFIED explicit profiles (Installments 7, 8, 11-20).
     // ------------------------------------------------------------------
     idaho: {
       framework: 'Idaho Content Standards: ELA/Literacy and Mathematics (2022; five-year cycle ending June 30, 2027) — state-revised from CCSS, not branded Common Core',
@@ -231,6 +230,106 @@ export function stateProfile(state?: string): StateProfile {
         'Using old ISASP Proficient / Not-Yet-Proficient labels interchangeably with new Iowa LEAD labels.',
         'Assuming a single statewide credit count — Iowa is local-control.',
         'Preparing grade 3/4 students for a summative science test.',
+      ],
+    },
+    kentucky: {
+      framework: 'Kentucky Academic Standards (KAS): Reading and Writing (revised, effective 2025-26) — structured literacy; Mathematics (current, under revision from fall 2025) — state-revised from CCSS',
+      science: 'Kentucky Academic Standards for Science (2022, effective July 2023) — NGSS-aligned and three-dimensional',
+      socialStudies: 'Kentucky Academic Standards for Social Studies (2019; legislature revised 2022) — C3-aligned inquiry arc with four practices: Questioning, Investigating Disciplinary Concepts, Using Evidence, Communicating Conclusions',
+      note: 'Kentucky is in active standards transition. Reading/Writing revised 2025-26 with structured literacy; math under revision (confirm district version); KSA Writing discontinued from 2026-27 per HB 257.',
+      doNotSay: 'Do not say Common Core; do not promise a KSA Writing test for 2026-27+ students.',
+      assessments: {
+        elMath: 'KSA (Kentucky Summative Assessment) Reading and Math grades 3-8 and 10 only. Four levels: Novice (1), Apprentice (2), Proficient (3), Distinguished (4). Scale 400-600. Proficient/Distinguished is the target.',
+        science: 'KSA Science grades 4, 7, 11 only — three-dimensional, NGSS-aligned.',
+        socialStudies: 'KSA Social Studies grades 5, 8, 11 only — inquiry-based.',
+        highSchool: 'KSA Reading grade 10; KSA Math grade 10; KSA Writing grade 11 (discontinued 2026-27 onward). No KSA ELA/math in 9, 11 (reading), 12. 22 credits: 10 foundational + 12 personalized via Individual Learning Plan.',
+      },
+      bandFocus: {
+        'K-5': 'Structured literacy: K-2 decodable texts for fluency, K-5 encoding/decoding. Math domains; formulas embedded in items (no reference sheet). Science KSA only grade 4 (not 3/5). Social studies KSA grade 5; four disciplinary lenses + inquiry practices.',
+        '6-8': 'Text-based writing and complex text; ratios → expressions → linear functions; science KSA grade 7; social studies KSA grade 8 with source analysis and evidence-based argument.',
+        '9-12': '22 credits: 10 foundational (English I-II, Algebra I & Geometry, 2 social studies, 2 lab sciences, health 0.5, PE 0.5, visual/performing arts 1) + 12 personalized aligned to KAS and ILP. Civic literacy 0.5 credit or civics test (grade 9 2025-26+); financial literacy 1 credit (grade 9 from July 1 2025+); technology competency.',
+      },
+      priorities: 'Confirm standards version (math under revision). Apprentice is below proficiency. KSA Writing is being phased out — do not prep later cohorts. Science three-dimensional; social studies inquiry practices.',
+      misconceptions: [
+        'Calling KAS Common Core.',
+        'Preparing a 2026-27+ student for KSA Writing.',
+        'Assuming math reference sheets are provided — formulas are embedded in items.',
+        'Treating social studies as chronology recall rather than inquiry practices.',
+      ],
+    },
+    louisiana: {
+      framework: 'Louisiana Student Standards (LSS): ELA (2026 revision) and Mathematics — state-revised from CCSS',
+      science: 'Louisiana Student Standards for Science (LSSS, adopted March 2017) — multidimensional (SEP+DCI+CCC), explicitly NOT NGSS verbatim',
+      socialStudies: 'Louisiana Student Standards for Social Studies (LSSSS, adopted March 2023, implemented 2023-24) — state-specific skills-and-content; grade sequence: grade 3 US history, 4-5 world history, 6-8 US history',
+      note: 'CORRECTION: For students entering high school during/after 2024-25, the third graduation exam pair is Biology or Civics (earlier cohorts: Biology or U.S. History). Do not say Common Core or NGSS.',
+      doNotSay: 'Do not call ELA/math Common Core or science NGSS verbatim. Do not tell a 2024-25+ entrant they must pass U.S. History — it is Biology or Civics.',
+      assessments: {
+        elMath: 'LEAP 2025 ELA and Math grades 3-8, plus English I/II and Algebra I/Geometry EOCs. Five levels: Advanced (5), Mastery (4), Basic (3), Approaching Basic (2), Unsatisfactory (1). Mastery+ is proficient.',
+        science: 'LEAP 2025 Science grades 3-8 and Biology EOC. Multidimensional — every item aligns to at least two of SEP/DCI/CCC.',
+        socialStudies: 'LEAP 2025 Social Studies grades 3-8 and U.S. History/Civics EOCs. Testing time cut 50% in grades 3-8.',
+        highSchool: 'Graduation: pass one of each pair — English I or II; Algebra I or Geometry; Biology or Civics (2024-25+ entrants) / Biology or U.S. History (earlier). TOPS University Diploma 24 units; Jump Start Career Diploma 23 units.',
+      },
+      bandFocus: {
+        'K-5': 'ELA foundational staircase; LEAP Literary Analysis and Research Simulation tasks; science multidimensional with SEPs 2&6 (developing models, constructing explanations) weighted 55-65%; social studies grade 3 US history, grades 4-5 world history.',
+        '6-8': 'RST synthesis across sources; ratios → expressions → linear functions; science multidimensional; social studies US history with causation/continuity-change.',
+        '9-12': 'TOPS University: 4 English, 4 Math (Algebra I, Geometry, Algebra II), 4 Science, 4 Social Studies, 2 Foreign Language, 1 Art, 1.5 PE, 0.5 Health, 1 Financial Literacy (2024-27 cohorts), 2 Electives = 24. From 2027-28: +1 Computer Science, electives reduced to 1. Jump Start Career: 23 units with 9-unit career sequence.',
+      },
+      priorities: 'Mastery is the proficiency line. Science items align to ≥2 dimensions; SEPs 2&6 dominate. Social studies grade sequence is specific. EOCs are graduation-required — retake if failed.',
+      misconceptions: [
+        'Calling LSS Common Core or LSSS NGSS.',
+        'Telling a 2024-25+ entrant U.S. History is the third required exam (it is Biology or Civics).',
+        'Teaching science as fact recall when every item needs two dimensions.',
+        'Treating social studies as a generic blend instead of the grade-level sequence.',
+      ],
+    },
+    maine: {
+      framework: 'Maine Learning Results (MLR): ELA and Mathematics — based on CCSS (2020 standards remain current; review cycle paused 2025)',
+      science: 'Maine Learning Results: Science and Engineering — heavily adapted from NGSS; the Maine Science Assessment is built on NGSS Performance Expectations',
+      socialStudies: 'Maine Learning Results: Social Studies (2019) — C3-aligned, pillars: government, history, geography, personal finance, economics',
+      note: 'Legal document is Maine Learning Results. ELA/math are CCSS-based but Maine-specific; review cycle paused 2025. Locally controlled — SAUs set credit totals. Assessment system is MECAS with MTYA (through-year) and Maine Science Assessment.',
+      doNotSay: 'Do not say Common Core without qualification for ELA/math. Do not call social studies "C3" as the legal label.',
+      assessments: {
+        elMath: 'MTYA (Maine Through Year Assessment) reading and math grades 3-8 and 2nd year of HS. Three administrations: fall (required, interim/RIT), winter (optional, interim/RIT), spring (required, summative + interim). Four levels: Well Below, Below, At, Above State Expectations.',
+        science: 'Maine Science Assessment grades 5, 8, 3rd year of HS — NGSS three-dimensional, item clusters around a problem scenario, three sessions (60 min grades 5/8, 50 min HS).',
+        socialStudies: 'No statewide summative; local and graduation requirements.',
+        highSchool: 'MTYA in 2nd year of HS (reading/math); Maine Science in 3rd year. State minimum: 4 years English, 2 Social Studies (incl. American history, government, civics, personal finance), 2 Math, 2 Science (1 lab), 1 Fine Arts. SAUs set totals (commonly 20-24).',
+      },
+      bandFocus: {
+        'K-5': 'CCSS-based foundational staircase; MTYA fall baseline and spring summative; science phenomenon-based clusters only at grade 5; social studies research/source-evaluation skills and five pillars (incl. personal finance).',
+        '6-8': 'Informational text and evidence argument; ratios → expressions → linear functions; MTYA fall diagnostic; science grade 8 clusters; source credibility and inquiry.',
+        '9-12': 'Local-control credits; MTYA grade 10; Maine Science grade 11; personal finance is graduation requirement; multiple demonstration pathways (portfolios, performances, projects).',
+      },
+      priorities: 'Use fall/winter MTYA RIT scores formatively. Target "At State Expectations". Science three-dimensional and cluster-based. Ask the SAU for exact credits. Teach source evaluation and research skills explicitly.',
+      misconceptions: [
+        'Calling MLR ELA/math Common Core without qualification.',
+        'Treating Below State Expectations as almost proficient.',
+        'Preparing grade 3/4 students for a summative science test.',
+        'Assuming a single statewide credit count — local control.',
+      ],
+    },
+    maryland: {
+      framework: 'Maryland College and Career Ready Standards (MCCRS) for ELA/Literacy and Mathematics — based on CCSS, adopted 2010, implemented 2013-14',
+      science: 'Maryland Next Generation Science Standards (NGSS) — adopted 2013, three-dimensional',
+      socialStudies: 'Maryland State Social Studies Standards — C3-mandated by COMAR 13A.04.08.01; six standards: Civics, Peoples of the Nations and World, Geography, Economics, History, Skills and Processes',
+      note: 'MCCRS are Maryland-adapted CCSS, not verbatim. Science is NGSS. Social studies is C3-aligned by regulation. MCAP Government and Life Science MISA EOCs count 20% of final course grade.',
+      doNotSay: 'Do not call MCCRS Common Core as a casual label. Do not treat science as fact recall.',
+      assessments: {
+        elMath: 'MCAP ELA/L grades 3-8 and 10 (linear grades 3-5, MST 6-8/10); MCAP Math grades 3-8 + Algebra I (CAT), Geometry and Algebra II (linear). Four levels: Distinguished (4), Proficient (3), Developing (2), Beginning (1).',
+        science: 'MCAP MISA (Maryland Integrated Science Assessment) grades 5 and 8; high school Life Science MISA EOC. NGSS three-dimensional, linear fixed form.',
+        socialStudies: 'MCAP Social Studies grade 8 with Evidence Based Argument Set; MCAP American Government high school EOC (Civics 46-50% of blueprint). Both required by state law.',
+        highSchool: '21 credits minimum: 4 English, 3 Math (Algebra I, Geometry), 3 Science (lab), 3 Social Studies (US History, World History, Government), 1 Fine Arts, 0.5 PE, 0.5 Health, 1 Technology, 2 World Language/Advanced Tech/CTE. 75 hours service learning + environmental literacy. EOCs count 20% of course grade.',
+      },
+      bandFocus: {
+        'K-5': 'MCCRS foundational staircase; linear MCAP; fractions progression; MISA grade 5 item sets; social studies six standards with inquiry skills.',
+        '6-8': 'MST ELA with sustained reading across texts; adaptive math; MISA grade 8; MCAP Social Studies 8 with EBAS requiring primary-source argument.',
+        '9-12': 'MCAP ELA grade 10; Math EOCs; Life Science MISA; Government EOC (20% of grade, 240-650 scale). Six Maryland social studies standards throughout.',
+      },
+      priorities: 'Level 3 (Proficient) is the line. Government EOC blueprint dominated by Civics. Life Science MISA DCI weights: Matter/Energy and Interdependent Relationships 20-25% each. 75 service-learning hours required.',
+      misconceptions: [
+        'Calling MCCRS verbatim Common Core.',
+        'Preparing for a statewide social studies test in grades other than 8 / Government EOC.',
+        'Treating the Government EOC as a high-stakes exit exam — it is 20% of course grade.',
+        'Ignoring the six Maryland social studies standards in favor of history-only.',
       ],
     },
     kansas: {
