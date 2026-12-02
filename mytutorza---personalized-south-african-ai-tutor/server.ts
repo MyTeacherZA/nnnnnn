@@ -1085,7 +1085,7 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
       return null;
     };
 
-    const [learningHistory, resolvedSource, memoryContext] = await Promise.all([
+    const [learningHistory, resolvedSource, memoryContext, stateReferenceContext] = await Promise.all([
       getLearningHistory(email, cleanSubject),
       resolveSource(),
       recallQuestionMemory({
@@ -1097,6 +1097,12 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
         country,
         state,
         nation,
+      }),
+      recallStateReference({
+        state,
+        subject: cleanSubject,
+        grade: cleanGrade,
+        query: `${cleanTopic} ${cleanMessage}`,
       }),
     ]);
 
@@ -1208,6 +1214,7 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
 
     systemInstruction += `\n\n${buildLearningHistoryBlock(learningHistory)}`;
     if (memoryContext) systemInstruction += memoryContext;
+    if (stateReferenceContext) systemInstruction += stateReferenceContext;
     systemInstruction += `
 
 TUTORING AGENT ROLE LOCK (NON-NEGOTIABLE):
@@ -3108,6 +3115,42 @@ async function recallQuestionMemory(params: {
     return `\n\nRELEVANT PRIOR EXPLANATIONS (semantic memory — use these to stay precise and consistent; reuse the reasoning where it fits, but still answer THIS question directly):\n${blocks.join('\n')}\n`;
   } catch (err: any) {
     console.warn('recallQuestionMemory failed:', err?.message || err);
+    return '';
+  }
+}
+
+// On-demand depth from the verified 50-state installment library.
+// The compact state card is always on; this is retrieved only when relevant.
+async function recallStateReference(params: {
+  state: string;
+  subject: string;
+  grade: string;
+  query: string;
+}): Promise<string> {
+  if (!voyageConfigured() || !params.state) return '';
+  const client = getServiceSupabaseClient();
+  if (!client) return '';
+  try {
+    const q = `${params.subject || ''} ${params.grade || ''} ${params.query || ''}`
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1000);
+    const embedding = await embedOne(q);
+    if (!embedding) return '';
+    const { data, error } = await client.rpc('match_state_reference', {
+      query_embedding: embedding,
+      match_count: 3,
+      p_state: params.state,
+      p_subject: params.subject || null,
+      p_grade_band: params.grade || null,
+    });
+    if (error || !Array.isArray(data)) return '';
+    const picked = (data as any[]).filter((r) => Number(r.similarity || 0) >= 0.7);
+    if (!picked.length) return '';
+    const blocks = picked.map((r) => `- ${String(r.title || 'State reference')}: ${String(r.content || '').slice(0, 900)}`);
+    return `\n\nVERIFIED STATE CURRICULUM REFERENCE (retrieved on demand — authoritative for this state; use it to stay accurate):\n${blocks.join('\n')}\n`;
+  } catch (err: any) {
+    console.warn('recallStateReference failed:', err?.message || err);
     return '';
   }
 }
