@@ -4698,6 +4698,206 @@ Return valid JSON conforming strictly to:
 });
 
 // ---------------------------------------------------------------------
+// 3B. EXAM SUBMISSION + AI EXAM GRADING — freeform (paragraph / essay /
+//      calculation / short-answer) answers are read for their reasoning
+//      logic, checked against the official memorandum answer, then graded.
+//      The score achieved per submission is returned to the learner.
+// ---------------------------------------------------------------------
+const EXAM_GRADING_SYSTEM = `
+You are the Chief Examiner & Chief Invigilator grading a learner's submitted examination paper.
+
+GRADING RULES (NON-NEGOTIABLE):
+1. Multiple-choice questions: verify the learner's selected answer against the official answer key. Award the full question marks when correct, 0 when incorrect. No partial credit.
+2. Calculation / short-answer / paragraph questions: carefully read the learner's answer, assess the REASONING and LOGIC step by step (valid steps, correct order, final answer consistent with the reasoning). Compare the learner's reasoning against the official memorandum answer and the mark rubric. Award marks per rubric:
+   - Full marks: correct final answer with valid, sufficient reasoning.
+   - Partial marks: mostly correct reasoning with a minor slip, or a correct answer with incomplete justification.
+   - Zero: incorrect reasoning or wrong answer.
+3. Essay / extended-paragraph questions: READ THE STUDENT'S LOGIC IN FULL. Assess whether the argument is coherent, whether it addresses every part of the mark scheme, and whether conclusions follow logically from the premises. CHECK the learner's reasoning against the official expected answer, then grade:
+   - Full marks: logically sound, complete, accurate reasoning.
+   - Partial marks: sound reasoning with gaps or weak structure.
+   - Zero: flawed, incoherent, off-topic or incorrect reasoning.
+
+For EACH question return:
+- number, prompt, type, marks
+- earnedMarks: integer between 0 and marks (apply rubric-based partial credit)
+- correct: boolean (true when earnedMarks >= marks)
+- answer: the official expected answer from the memorandum
+- feedback: short examiner feedback on the answer that was written
+- logicAssessment: for essay/paragraph questions, an honest assessment of the student's reasoning quality (e.g. "sound", "mostly sound but incomplete", "flawed", "off-topic"); for objective/calculation questions a brief reasoning quality note or "n/a"
+- examinerComment: one-line examiner comment
+
+Then return:
+- totalEarned: sum of earnedMarks across all questions
+- maxScore: sum of question marks (from the paper totalMarks provided)
+- percentage: totalEarned / maxScore * 100 (0 when maxScore is 0)
+
+Return ONLY valid JSON (no markdown fences, no commentary) in this exact shape:
+{
+  "totalEarned": number,
+  "maxScore": number,
+  "percentage": number,
+  "results": [
+    {
+      "number": "string",
+      "prompt": "string",
+      "type": "string",
+      "marks": number,
+      "earnedMarks": number,
+      "correct": boolean,
+      "answer": "string",
+      "feedback": "string",
+      "logicAssessment": "string",
+      "examinerComment": "string"
+    }
+  ]
+}
+`;
+
+app.post('/api/exam/submit', async (req: Request, res: Response) => {
+  try {
+    if (await rejectWithoutAgentAccess(req, res, 'exam')) return;
+
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const subject = String(req.body?.subject || 'General');
+    const grade = String(req.body?.grade || 'Grade 12');
+    const examType = String(req.body?.examType || 'Final Exam');
+    const durationMinutes = Number(req.body?.durationMinutes || 60);
+    const answers = (req.body?.answers || {}) as Record<string, string>;
+    const paper = req.body?.paper;
+
+    const sections: any[] = Array.isArray(paper?.sections) ? paper.sections : [];
+    const questions: any[] = [];
+    for (const s of sections) {
+      for (const q of Array.isArray(s?.questions) ? s.questions : []) {
+        questions.push({ ...q, _section: String(s?.title || '') });
+      }
+    }
+
+    if (questions.length === 0) {
+      return res.status(400).json({ error: 'An exam paper is required to grade answers.', code: 'EXAM_PAPER_REQUIRED' });
+    }
+
+    const maxScore = Number(paper?.totalMarks || questions.reduce((acc, q) => acc + Number(q?.marks || 0), 0) || 0);
+
+    const gradingQuestions: any[] = [];
+    for (const q of questions) {
+      const subs = Array.isArray((q as any)?.subQuestions) ? (q as any).subQuestions : [];
+      if (subs.length > 0) {
+        for (const sub of subs) {
+          gradingQuestions.push({
+            number: String((sub as any)?.number || ''),
+            prompt: String((sub as any)?.prompt || q?.prompt || ''),
+            type: String((sub as any)?.type || q?.type || 'short'),
+            marks: Number((sub as any)?.marks ?? (q as any)?.marks ?? 0),
+            rubric: String((sub as any)?.rubric || (q as any)?.rubric || ''),
+            solution: String((sub as any)?.solution || (q as any)?.solution || ''),
+            examinerTrap: String((sub as any)?.examinerTrap || (q as any)?.examinerTrap || ''),
+            options: Array.isArray((sub as any)?.options) ? (sub as any).options : Array.isArray(q?.options) ? q.options : [],
+            studentAnswer: String(answers?.[(sub as any)?.number || ''] || answers?.[q?.number] || '').trim(),
+          });
+        }
+      } else {
+        gradingQuestions.push({
+          number: String(q?.number || ''),
+          prompt: String(q?.prompt || ''),
+          type: String(q?.type || 'short'),
+          marks: Number(q?.marks || 0),
+          rubric: String(q?.rubric || ''),
+          solution: String(q?.solution || ''),
+          examinerTrap: String(q?.examinerTrap || ''),
+          options: Array.isArray(q?.options) ? q.options : [],
+          studentAnswer: String(answers?.[q?.number] || answers?.[q?.id] || '').trim(),
+        });
+      }
+    }
+
+    const examResult = await runAiAgent({
+      agent: 'exam',
+      email,
+      system: EXAM_GRADING_SYSTEM,
+      user: JSON.stringify({
+        subject,
+        grade,
+        examType,
+        durationMinutes,
+        totalMarks: maxScore,
+        questions: gradingQuestions,
+      }),
+      jsonMode: true,
+      temperature: 0.2,
+      timeoutMs: 120000,
+      maxTokens: 8000,
+    });
+
+    if (examResult.quotaExceeded) {
+      return res.status(402).json({
+        error: 'Your AI usage limit for this month has been reached. Subscribe to continue grading exams.',
+        code: 'AI_QUOTA_EXCEEDED',
+        quota: examResult.quota,
+      });
+    }
+
+    if (!examResult.reply) {
+      return res.status(502).json({ error: 'Exam grading service unavailable. Please retry.', code: 'EXAM_GRADING_FAILED' });
+    }
+
+    let graded: any = null;
+    try {
+      let text = (examResult.reply || '').trim();
+      if (text.startsWith('```json')) {
+        text = text.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+      } else if (text.startsWith('```')) {
+        text = text.replace(/^```\s*/, '').replace(/\s*```$/, '');
+      }
+      graded = JSON.parse(text);
+    } catch (aiErr: any) {
+      console.warn('Exam grading LLM parse failed:', aiErr?.message || aiErr);
+      return res.status(502).json({ error: 'Exam grading response could not be parsed.', code: 'EXAM_GRADING_PARSE_FAILED' });
+    }
+
+    const resultsRaw: any[] = Array.isArray(graded?.results) ? graded.results : [];
+    const results: any[] = resultsRaw.map((r) => ({
+      number: String(r?.number || ''),
+      prompt: String(r?.prompt || ''),
+      type: String(r?.type || 'short'),
+      marks: Number(r?.marks || 0),
+      earnedMarks: Number(r?.earnedMarks || 0),
+      correct: Boolean(r?.correct ?? Number(r?.earnedMarks || 0) >= Number(r?.marks || 0)),
+      answer: String(r?.answer || ''),
+      feedback: String(r?.feedback || ''),
+      logicAssessment: String(r?.logicAssessment || ''),
+      examinerComment: String(r?.examinerComment || ''),
+      studentAnswer: String(answers?.[r?.number] || answers?.[r?.id] || '').trim(),
+    }));
+
+    const totalEarned = Math.round(
+      results.reduce((acc, r) => acc + Number(r?.earnedMarks || 0), 0) * 10,
+     ) / 10;
+    const finalMaxScore = Number(graded?.maxScore || maxScore || results.reduce((acc, r) => acc + Number(r?.marks || 0), 0) || 0);
+    const percentage = finalMaxScore > 0 ? Math.round((totalEarned / finalMaxScore) * 1000) / 10 : 0;
+
+    return res.json({
+      success: true,
+      submitted: true,
+      source: examResult.model,
+      examType,
+      subject,
+      grade,
+      durationMinutes,
+      totalMarks: finalMaxScore,
+      score: totalEarned,
+      maxScore: finalMaxScore,
+      percentage,
+      graded: true,
+      results,
+    });
+  } catch (err: any) {
+    console.error('Exam submission grading handler:', err);
+    return res.status(500).json({ error: 'Exam grading failed. Please retry.', code: 'EXAM_GRADING_ERROR' });
+  }
+});
+
+// ---------------------------------------------------------------------
 // 4. USER FEEDBACK / CONTACT US
 // ---------------------------------------------------------------------
 app.post('/api/feedback', async (req: Request, res: Response) => {

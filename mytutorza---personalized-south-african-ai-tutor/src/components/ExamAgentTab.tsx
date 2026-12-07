@@ -40,6 +40,9 @@ export const ExamAgentTab: React.FC = () => {
   const [includeWeb, setIncludeWeb] = useState(false);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
   const [submitted, setSubmitted] = useState<boolean>(false);
+  // AI exam submission grading — essay / paragraph / calculation answers are
+  // read for reasoning logic, checked against the memorandum, then graded.
+  const [examResult, setExamResult] = useState<any>(null);
 
   // Timer logic
   useEffect(() => {
@@ -59,13 +62,46 @@ export const ExamAgentTab: React.FC = () => {
       setIsTimerRunning(false);
       setSubmitted(true);
       setShowMemo(true);
+      void gradeExamSubmission();
     }
   }, [secondsRemaining, isTimerRunning]);
 
-  const submitExam = () => {
+  const submitExam = async () => {
     setIsTimerRunning(false);
     setSubmitted(true);
     setShowMemo(true);
+    await gradeExamSubmission();
+  };
+
+  // AI grading of the submitted paper: reads the learner's freeform /
+  // paragraph / essay answers, checks the reasoning against the official
+  // memorandum, then returns the score achieved for this submission.
+  const gradeExamSubmission = async () => {
+    if (!examPaper || !activeSubject) return;
+    try {
+      const response = await fetch('/api/exam/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: student?.email,
+          subject: activeSubject.name,
+          grade: student?.grade || 'Grade 12',
+          examType,
+          durationMinutes: duration,
+          answers: userAnswers,
+          paper: examPaper,
+        }),
+      });
+      if (notifySubscriptionRequired(response)) return;
+      if (!response.ok) {
+        console.warn('Exam AI grading failed with status', response.status);
+        return;
+      }
+      const data = await response.json();
+      setExamResult(data);
+    } catch (err) {
+      console.warn('Exam AI grading failed:', err);
+    }
   };
 
   const formatTimer = (totalSecs: number) => {
@@ -348,6 +384,22 @@ export const ExamAgentTab: React.FC = () => {
               </div>
             )}
 
+            {/* AI Graded Score — achieved on this submission */}
+            {submitted && examResult?.success && (
+              <div className="mt-4 mx-auto max-w-2xl px-4 py-3 rounded-xl bg-sky-500/15 border border-sky-500/40 text-center">
+                <p className="text-sm font-black text-white uppercase tracking-widest flex items-center justify-center gap-2">
+                  <Award className="w-4 h-4 text-sky-400" />
+                  Score Achieved: {examResult.percentage}%
+                </p>
+                <p className="text-xs text-sky-100 font-mono font-bold mt-1.5">
+                  {examResult.score} / {examResult.maxScore} marks earned
+                </p>
+                <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-widest font-bold">
+                  AI Graded Official Memorandum · {examResult.examType}
+                </p>
+              </div>
+            )}
+
             {/* Official Instructions */}
             {examPaper.instructions && (
               <div className="mt-4 p-4 rounded-xl bg-slate-950/80 border border-slate-800 text-left text-xs text-slate-300 max-w-3xl mx-auto">
@@ -471,6 +523,42 @@ export const ExamAgentTab: React.FC = () => {
                               </div>
                             </div>
                           )}
+
+                          {/* AI Submission Grade — reads essay / paragraph reasoning, checks vs official answer, then grades */}
+                          {(() => {
+                            const grade = (examResult?.results || []).find(
+                              (r: any) => String(r?.number) === String(q?.number),
+                            );
+                            if (!grade) return null;
+                            return (
+                              <div className="p-4 rounded-xl bg-sky-950/40 border border-sky-500/30 text-xs">
+                                <div className="flex items-center gap-2 text-sky-400 font-bold mb-1 uppercase tracking-wider text-[10px]">
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  AI Grade — Marks {grade.earnedMarks}/{q.marks}
+                                </div>
+                                <p className="text-sky-100 font-mono leading-relaxed whitespace-pre-wrap">
+                                  {grade.feedback}
+                                </p>
+                                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="p-2 rounded-lg bg-sky-900/30 border border-slate-800 text-[11px] text-slate-300">
+                                    <span className="block text-sky-400 font-bold uppercase tracking-wider text-[9px] mb-1">
+                                      Logic Assessment
+                                    </span>
+                                    <span className="text-slate-200 font-mono">{grade.logicAssessment}</span>
+                                  </div>
+                                  <div className="p-2 rounded-lg bg-sky-900/30 border border-slate-800 text-[11px] text-slate-300">
+                                    <span className="block text-sky-400 font-bold uppercase tracking-wider text-[9px] mb-1">
+                                      Official Answer
+                                    </span>
+                                    <span className="text-slate-200 font-mono whitespace-pre-wrap">{grade.answer}</span>
+                                  </div>
+                                </div>
+                                <p className="mt-2 text-[11px] text-sky-200/90 font-mono bg-sky-900/30 p-2 rounded">
+                                  <strong className="text-sky-300">Examiner Comment:</strong> {grade.examinerComment}
+                                </p>
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </div>
