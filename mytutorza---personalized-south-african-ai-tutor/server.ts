@@ -4501,6 +4501,40 @@ RETURN STRICT JSON matching this schema:
 // ---------------------------------------------------------------------
 // 3. EXAM AI AGENT API (US state/AP & UK exam-board simulator, ZA NSC fallback)
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+// EXAM PAPER RESOLUTION — the exam type ladder follows the learner's own
+// country / state / nation framework (US state standards + AP benchmarks,
+// UK GCSE / A-Level mocks, ZA NSC trials) instead of one hardcoded ladder.
+// ---------------------------------------------------------------------
+const EXAM_PAPER_CATALOG: Record<string, { paperType: string; term: string }> = {
+  // South Africa — CAPS / NSC
+  'Term 2 Mid-Year Exam': { paperType: 'Term 2 Mid-Year Exam', term: 'Term 2' },
+  'Term 3 Trial / Preparatory': { paperType: 'Term 3 Trial / Preparatory', term: 'Term 3' },
+  'November Final Exam (NSC)': { paperType: 'November Final Exam', term: 'Term 4' },
+  'Term 1 Control Test': { paperType: 'Term 1 Control Test', term: 'Term 1' },
+  'June Mid-Year Exam': { paperType: 'Term 2 Mid-Year Exam', term: 'Term 2' },
+  // United Kingdom — GCSE / A-Level / SQA
+  'Mid-Year Mock Examination': { paperType: 'Mid-Year Mock Exam', term: 'Term 2' },
+  'Mock Examination': { paperType: 'Mock Exam', term: 'Term 3' },
+  'Year 11 GCSE / Year 13 A-Level': { paperType: 'Final GCSE / A-Level Exam', term: 'Term 4' },
+  'Termly Assessment': { paperType: 'Termly Assessment', term: 'Term 1' },
+  // United States — state standards / AP
+  'State End-of-Course Exam (or AP)': { paperType: 'State End-of-Course Exam', term: 'Semester 4' },
+  'Mid-Year Benchmark Exam': { paperType: 'Mid-Year Benchmark Exam', term: 'Semester 2' },
+  'Benchmark Exam': { paperType: 'Benchmark Exam', term: 'Semester 2' },
+  'Semester Unit Test': { paperType: 'Semester Unit Test', term: 'Semester 1' },
+};
+
+function resolveExamPaper(country: string, examType?: string): { paperType: string; term: string } {
+  const et = String(examType || '').trim();
+  const hit = EXAM_PAPER_CATALOG[et];
+  if (hit) return hit;
+  const code = String(country || 'US').toUpperCase();
+  if (code === 'US') return { paperType: 'State End-of-Course Exam', term: 'Semester 4' };
+  if (code === 'UK') return { paperType: 'Mock Exam', term: 'Term 3' };
+  return { paperType: 'November Final Exam', term: 'Term 4' };
+}
+
 app.post('/api/exam/generate', async (req: Request, res: Response) => {
   try {
     if (await rejectWithoutAgentAccess(req, res, 'exam')) return;
@@ -4508,7 +4542,9 @@ app.post('/api/exam/generate', async (req: Request, res: Response) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const dur = Number(durationMinutes) || 60;
     const countryCode = String(country || 'US').toUpperCase();
-    const paperType = examType || (countryCode === 'US' ? 'Final Exam' : countryCode === 'UK' ? 'Mock Exam' : 'November Final Exam');
+    const resolvedExam = resolveExamPaper(countryCode, examType);
+    const paperType = resolvedExam.paperType;
+    const resolvedTerm = resolvedExam.term;
     const curriculum = describeCurriculum(country, state, nation);
     const learningHistory = await getLearningHistory(email, subject);
     const progressSignature = `${learningHistory?.overall?.attempted || 0}-${
@@ -4569,9 +4605,14 @@ You must construct an authentic, rigorous ${curriculum.isUS ? `${curriculum.regi
 FORMATTING RULE: Write all math in plain text using standard symbols: use / for division, ^ for powers, sqrt() for square roots. Do not use dollar signs or backslash commands for math.
 Subject: ${subject}
 Grade: ${grade}
-Examination: ${paperType} (${
-      paperType.includes('June') ? 'Mid-Year Examination' : 'November Final Examination'
-    })
+Examination: ${paperType} —
+${
+  countryCode === 'US'
+    ? 'US state standards / Advanced Placement end-of-course or benchmark examination'
+    : countryCode === 'UK'
+      ? 'UK GCSE / A-Level / SQA examination'
+      : 'South African National Senior Certificate (NSC) final examination'
+}
 Allocated Time: ${dur} minutes
 Topic Focus: ${topic ? topic : curriculum.isUS ? 'Full state standards for this course' : curriculum.isUK ? 'Full specification content for this qualification' : 'Full CAPS Syllabus for this exam stage'}
 
@@ -4660,6 +4701,8 @@ Return valid JSON conforming strictly to:
 
         const parsed = JSON.parse(text);
         if (parsed && Array.isArray(parsed.sections) && parsed.sections.length > 0) {
+          parsed.examType = paperType;
+          parsed.term = resolvedTerm;
           if (webSnippets && webSnippets.length) {
             parsed.webUsed = true;
             parsed.webCount = webSnippets.length;

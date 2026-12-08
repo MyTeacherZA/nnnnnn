@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Compass } from 'lucide-react';
+import { studyTermsFor } from '../services/l10n';
 
 export type StudySelectionType = 'topic' | 'chapter' | 'semester';
 
@@ -10,9 +11,9 @@ interface StudySelectionModalProps {
   subject?: any;
   topics?: string[];
   subtopics?: string[];
+  /** Region-aware study term / semester grouping for this learner. */
+  terms?: string[];
 }
-
-const TERMS = ['Term 1', 'Term 2', 'Term 3', 'Term 4 (Finals)'];
 
 export const StudySelectionModal: React.FC<StudySelectionModalProps> = ({
   isOpen,
@@ -21,19 +22,22 @@ export const StudySelectionModal: React.FC<StudySelectionModalProps> = ({
   subject,
   topics = [],
   subtopics = [],
+  terms,
 }) => {
+  const termOptions = terms && terms.length > 0 ? terms : studyTermsFor();
   const [type, setType] = useState<StudySelectionType>('topic');
   const [topic, setTopic] = useState('');
   const [chapter, setChapter] = useState('');
-  const [term, setTerm] = useState<string>(TERMS[1]);
+  const [term, setTerm] = useState<string>(termOptions[1] || termOptions[0]);
 
   useEffect(() => {
     if (isOpen) {
       setType('topic');
       setTopic('');
       setChapter('');
-      setTerm(TERMS[1]);
+      setTerm(termOptions[1] || termOptions[0]);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -156,7 +160,7 @@ export const StudySelectionModal: React.FC<StudySelectionModalProps> = ({
               Choose a semester / term
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {TERMS.map((t) => (
+              {termOptions.map((t) => (
                 <button
                   key={t}
                   onClick={() => onSelect('semester', t, t)}

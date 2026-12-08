@@ -37,7 +37,7 @@ export const StudyRoadmapTab: React.FC = () => {
 
   /** 1, 2 or 4 week plan length (user choice). */
   const [planLength, setPlanLength] = useState<1 | 2 | 4>(4);
-  const [targetExam, setTargetExam] = useState<string>('Term 2 Mid-Year Exam');
+  const [targetExam, setTargetExam] = useState<string>(copy.milestoneOptions.term2);
   const [focusTopic, setFocusTopic] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [roadmap, setRoadmap] = useState<StudyRoadmap | null>(null);
@@ -284,11 +284,11 @@ export const StudyRoadmapTab: React.FC = () => {
                     : 'bg-slate-900 border-slate-700 text-slate-200'
                 }`}
               >
-                <option value="Term 2 Mid-Year Exam">{copy.milestoneOptions.term2}</option>
-                <option value="Term 3 Trial/Preparatory">{copy.milestoneOptions.term3}</option>
-                <option value="November Final Exam">{copy.milestoneOptions.final}</option>
-                <option value="Term 1 Control Test">{copy.milestoneOptions.controlTest}</option>
-                <option value="General CAPS Catch-Up">{copy.milestoneOptions.catchUp}</option>
+                <option value={copy.milestoneOptions.term2}>{copy.milestoneOptions.term2}</option>
+                <option value={copy.milestoneOptions.term3}>{copy.milestoneOptions.term3}</option>
+                <option value={copy.milestoneOptions.final}>{copy.milestoneOptions.final}</option>
+                <option value={copy.milestoneOptions.controlTest}>{copy.milestoneOptions.controlTest}</option>
+                <option value={copy.milestoneOptions.catchUp}>{copy.milestoneOptions.catchUp}</option>
               </select>
             </div>
 

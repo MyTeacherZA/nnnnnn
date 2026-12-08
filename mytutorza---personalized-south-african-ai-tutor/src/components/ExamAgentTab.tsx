@@ -22,12 +22,13 @@ import {
 } from 'lucide-react';
 import { ExamPaper } from '../types';
 import { notifySubscriptionRequired } from '../services/subscription';
-import { regionalCopy } from '../services/l10n';
+import { regionalCopy, examTypesFor, defaultExamTypeFor } from '../services/l10n';
 
 export const ExamAgentTab: React.FC = () => {
   const { student, activeSubject } = useApp();
   const copy = regionalCopy(student?.country, student?.nation, student?.state);
-  const [examType, setExamType] = useState<'June Mid-Year Exam' | 'November Final Exam' | 'Term 1 Control Test'>('November Final Exam');
+  const [examType, setExamType] = useState<string>(defaultExamTypeFor(student?.country, student?.nation, student?.state));
+  const examOptions = examTypesFor(student?.country, student?.nation, student?.state);
   const [duration, setDuration] = useState<number>(60);
   const [topicFocus, setTopicFocus] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -43,6 +44,16 @@ export const ExamAgentTab: React.FC = () => {
   // AI exam submission grading — essay / paragraph / calculation answers are
   // read for reasoning logic, checked against the memorandum, then graded.
   const [examResult, setExamResult] = useState<any>(null);
+
+  // Keep the exam type inside the learner's regional ladder when their
+  // onboarding profile (country / nation / state) resolves differently.
+  useEffect(() => {
+    const options = examTypesFor(student?.country, student?.nation, student?.state);
+    if (options.length > 0 && !options.includes(examType)) {
+      setExamType(defaultExamTypeFor(student?.country, student?.nation, student?.state));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [student?.country, student?.nation, student?.state]);
 
   // Timer logic
   useEffect(() => {
@@ -134,7 +145,6 @@ export const ExamAgentTab: React.FC = () => {
           country: student?.country,
           nation: student?.nation,
           includeWeb: includeWeb || undefined,
-          term: examType.includes('June') ? 'Term 2' : 'Term 4',
         }),
       });
 
@@ -233,9 +243,11 @@ export const ExamAgentTab: React.FC = () => {
               onChange={(e: any) => setExamType(e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none"
             >
-              <option value="November Final Exam">November Final Exam (100% Syllabus)</option>
-              <option value="June Mid-Year Exam">June Mid-Year Exam (Terms 1 & 2)</option>
-              <option value="Term 1 Control Test">Term 1 Control Test</option>
+              {examOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
             </select>
           </div>
 

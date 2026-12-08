@@ -43,6 +43,7 @@ import { MemoryTestComponent } from './MemoryTest';
 import { ActivitiesTestComponent } from './ActivitiesTest';
 import { deleteSparkNoteLocally, fetchUserSparkNotes } from '../services/supabase';
 import { notifySubscriptionRequired } from '../services/subscription';
+import { studyTermsFor, defaultStudyTermFor } from '../services/l10n';
 import {
   fetchStudySessions,
   normalizeSessionStudyPack,
@@ -52,17 +53,18 @@ import {
   readSubjectRoadmap,
 } from '../services/studySessions';
 
-const TERMS = ['Term 1', 'Term 2', 'Term 3', 'Term 4 (Finals)'];
-
+// Region-aware study term / semester grouping is resolved per learner profile
+// (US semesters / UK terms / ZA terms) inside the component.
 export const StudyAgentTab: React.FC = () => {
   const { student, activeSubject, setActiveTab, displayMode } = useApp();
+  const TERMS = studyTermsFor(student?.country, student?.nation, student?.state);
   const [viewMode, setViewMode] = useState<'atp-syllabus' | 'conversation-spark-notes'>('atp-syllabus');
 
   // Study session state. The session intentionally starts with the question
   // "What topic do you want to study?" instead of auto-generating notes.
   const [sessionPromptTopic, setSessionPromptTopic] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
-  const [selectedTerm, setSelectedTerm] = useState('Term 2');
+  const [selectedTerm, setSelectedTerm] = useState(defaultStudyTermFor(student?.country, student?.nation, student?.state));
   const [studyNote, setStudyNote] = useState<StudyNote | null>(null);
   const [sessions, setSessions] = useState<StudySessionRecord[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -430,7 +432,7 @@ export const StudyAgentTab: React.FC = () => {
     }
 
     setStudyNote(pack);
-    setSelectedTerm(session.term || 'Term 2');
+    setSelectedTerm(session.term || defaultStudyTermFor(student?.country, student?.nation, student?.state));
     setSessionPromptTopic(session.topic);
     setSessionTitle(session.title || session.topic || '');
     setError(null);
@@ -1444,6 +1446,7 @@ export const StudyAgentTab: React.FC = () => {
             onSelect={handleStudySelection}
             subject={activeSubject}
             topics={roadmapTopics}
+            terms={TERMS}
           />
         </div>
       )}

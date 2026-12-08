@@ -277,3 +277,70 @@ export function regionalCopy(country?: string, nation?: string, state?: string):
   if (code === 'UK' || code === 'GB') return ukCopy(nation || 'England');
   return usCopy(state || '');
 }
+
+// ---------------------------------------------------------------------
+// Region-aware exam paper ladders + study term groupings.
+// These drive the exam simulator options, the study-term grouping and the
+// defaults so every feature speaks the learner's own calendar
+// (US semesters / UK terms / ZA terms) and exam framework.
+// ---------------------------------------------------------------------
+
+const US_EXAM_TYPES = [
+  'State End-of-Course Exam (or AP)',
+  'Mid-Year Benchmark Exam',
+  'Benchmark Exam',
+  'Semester Unit Test',
+];
+
+const UK_EXAM_TYPES = [
+  'Mid-Year Mock Examination',
+  'Mock Examination',
+  'Year 11 GCSE / Year 13 A-Level',
+  'Termly Assessment',
+];
+
+const ZA_EXAM_TYPES = [
+  'Term 2 Mid-Year Exam',
+  'Term 3 Trial / Preparatory',
+  'November Final Exam (NSC)',
+  'Term 1 Control Test',
+];
+
+const US_STUDY_TERMS = ['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4'];
+const UK_STUDY_TERMS = ['Term 1', 'Term 2', 'Term 3', 'Summer Term'];
+const ZA_STUDY_TERMS = ['Term 1', 'Term 2', 'Term 3', 'Term 4 (Finals)'];
+
+function countryCodeOf(country?: string): string {
+  return String(country || 'US').toUpperCase();
+}
+
+/** Region-appropriate exam paper types for the Exam Agent simulator. */
+export function examTypesFor(country?: string, _nation?: string, _state?: string): string[] {
+  const code = countryCodeOf(country);
+  if (code === 'UK') return UK_EXAM_TYPES;
+  if (code === 'ZA') return ZA_EXAM_TYPES;
+  return US_EXAM_TYPES;
+}
+
+/** Region-appropriate study term / semester grouping labels. */
+export function studyTermsFor(country?: string, _nation?: string, _state?: string): string[] {
+  const code = countryCodeOf(country);
+  if (code === 'UK') return UK_STUDY_TERMS;
+  if (code === 'ZA') return ZA_STUDY_TERMS;
+  return US_STUDY_TERMS;
+}
+
+/** Region-appropriate default exam paper type. */
+export function defaultExamTypeFor(country?: string, _nation?: string, _state?: string): string {
+  const code = countryCodeOf(country);
+  if (code === 'UK') return UK_EXAM_TYPES[0];
+  if (code === 'ZA') return ZA_EXAM_TYPES[2];
+  return US_EXAM_TYPES[0];
+}
+
+/** Region-appropriate default study term. */
+export function defaultStudyTermFor(country?: string, _nation?: string, _state?: string): string {
+  const terms = studyTermsFor(country, _nation, _state);
+  if (terms.length > 1) return terms[1];
+  return terms[0] || 'Term 2';
+}
