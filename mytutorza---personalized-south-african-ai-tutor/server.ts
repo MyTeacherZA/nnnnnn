@@ -27,6 +27,7 @@ import { searchWeb, detectNeedsWeb, webSearchConfigured } from './serverWebSearc
 import { usResearchDomainsFor, buildUsStandardsNotes } from './serverUsStandardsNotes';
 import { embedTexts, embedOne, voyageConfigured, voyageModel } from './serverEmbeddings';
 import { createHash } from 'crypto';
+import webpush from 'web-push';
 import {
   pickFiles as pickCapsFiles,
   matchSubject as capsMatchSubject,
@@ -34,6 +35,16 @@ import {
 } from './serverCapsCatalog';
 
 dotenv.config();
+// Web Push (VAPID) — used by the PWA push notifications (MyTutorZA).
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
+if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
+  webpush.setVapidDetails('mailto:admin@mytutorza.online', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+}
+const pushSubscriptions = new Map<
+  string,
+  { subscription: any; userEmail: string | null; createdAt: number }
+>();
 // In ESM, __dirname must be established before any code that depends on it.
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -6621,6 +6632,55 @@ app.post('/api/termtests/debug', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+// PUSH NOTIFICATIONS (Web Push — PWA)
+// In-memory subscription store; swap for a durable table when scaling.
+// ---------------------------------------------------------------------
+app.post('/api/push/subscribe', async (req: Request, res: Response) => {
+  const subscription = req.body?.subscription;
+  if (!subscription?.endpoint) {
+    return res.status(400).json({ error: 'Push subscription endpoint missing' });
+  }
+  const key = String(subscription.endpoint);
+  pushSubscriptions.set(key, { subscription, userEmail: req.body?.userEmail || null, createdAt: Date.now() });
+  return res.json({ ok: true, endpoint: key });
+});
+
+app.post('/api/push/unsubscribe', async (req: Request, res: Response) => {
+  const endpoint = req.body?.endpoint;
+  if (endpoint) pushSubscriptions.delete(String(endpoint));
+  return res.json({ ok: true });
+});
+
+app.get('/api/push/subscriptions', async (_req: Request, res: Response) => {
+  return res.json({ subscriptions: Array.from(pushSubscriptions.values()) });
+});
+
+app.post('/api/push/send', async (req: Request, res: Response) => {
+  const { title, body, url, userEmail } = req.body || {};
+  const payload = JSON.stringify({
+    title: String(title || 'MyTutorZA'),
+    body: String(body || 'You have a new tutoring moment waiting.'),
+    url: String(url || '/'),
+  });
+  const targets = Array.from(pushSubscriptions.values()).filter((entry) => {
+    if (userEmail && entry.userEmail && entry.userEmail !== userEmail) return false;
+    return true;
+  });
+  const results: Array<{ endpoint: string; ok: boolean; error?: string }> = [];
+  for (const entry of targets) {
+    const endpointKey = String(entry.subscription?.endpoint || '');
+    try {
+      const result = await webpush.sendNotification(entry.subscription, payload, { TTL: 60 });
+      results.push({ endpoint: endpointKey, ok: true });
+    } catch (err: any) {
+      results.push({ endpoint: endpointKey, ok: false, error: err?.message || String(err) });
+      pushSubscriptions.delete(endpointKey);
+    }
+  }
+  return res.json({ ok: true, sent: results.length, results });
+});
+
 // STATIC ASSETS (Vite build output) + SPA FALLBACK
 // Hash-named assets are safe to cache forever; everything else is fresh.
 // ---------------------------------------------------------------------

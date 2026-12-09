@@ -1,0 +1,31 @@
+{
+  "name": "MyTutorZA - Finally! Your Own Personal Private Tutor. Anywhere, Anytime!",
+  "short_name": "MyTutorZA",
+  "description": "Your own personal private AI tutor — Socratic tutoring, study notes, exam simulation and cognitive profiling, aligned to US state standards, the UK curriculum and South African CAPS. Anywhere, anytime.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#020617",
+  "theme_color": "#312e81",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
