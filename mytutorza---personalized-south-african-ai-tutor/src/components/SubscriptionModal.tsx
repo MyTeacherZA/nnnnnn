@@ -407,6 +407,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
               ) : null}
             </div>
           )}
+        </div>
 
         {/* Referral promotion: 30-paying-referrals-free-month */}
         {referral && (

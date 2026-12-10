@@ -6876,19 +6876,24 @@ app.post('/api/marketing/intent-score', async (req: Request, res: Response) => {
   ].join('\n');
 
   try {
-    const completion = await runChatCompletion({
-      temperature: 0.2,
-      maxTokens: 1200,
-      responseFormat: { type: 'json_object' },
+    const result = await runAiAgent({
+      agent: 'marketing',
+      email: String(req.body?.email || 'marketing@local'),
       messages: [
         { role: 'system', content: 'Return valid JSON only.' },
         { role: 'user', content: prompt },
       ],
+      jsonMode: true,
+      temperature: 0.2,
+      maxTokens: 1200,
     });
-    const raw = completion.choices?.[0]?.message?.content || '{"results":[]}';
+    if (result.quotaExceeded) {
+      return res.status(402).json({ ok: false, error: 'AI_QUOTA_EXCEEDED', quota: result.quota });
+    }
+    const raw = result.reply || '{"results":[]}';
     let parsed: any = { results: [] };
     try { parsed = JSON.parse(raw); } catch { parsed = { results: [], raw }; }
-    return res.json({ ok: true, provider: (completion as any).provider || null, ...parsed });
+    return res.json({ ok: true, provider: result.provider || null, ...parsed });
   } catch (err: any) {
     return res.status(500).json({ ok: false, error: err?.message || String(err) });
   }
