@@ -6856,6 +6856,67 @@ app.post('/api/termtests/debug', async (req: Request, res: Response) => {
 
 // ---------------------------------------------------------------------
 // ---------------------------------------------------------------------
+// MARKETING / INTENT SCORING (Apify scouting -> AI scoring -> CRM pipeline)
+// ---------------------------------------------------------------------
+const APIFY_API_TOKEN = process.env.APIFY_API_TOKEN || '';
+const APIFY_ACTOR_ID = process.env.APIFY_ACTOR_ID || 'apify/facebook-posts-scraper';
+
+app.post('/api/marketing/intent-score', async (req: Request, res: Response) => {
+  const signals = Array.isArray(req.body?.signals) ? req.body.signals.slice(0, 30) : [];
+  const icp = String(req.body?.icp || 'Students/parents in US/UK/ZA looking for affordable AI tutoring, exam prep, homework help, or study support.').slice(0, 1000);
+  if (!signals.length) return res.status(400).json({ error: 'signals[] required' });
+
+  const prompt = [
+    'You are a lead-intent scoring agent for MyTutorZA (AI tutoring app).',
+    'Score each signal for buying/subscribe intent and fit to the ICP.',
+    'Return STRICT JSON: {"results":[{"index":number,"score":0-100,"label":"cold|warm|optimistic|hot","reason":string,"suggestedReply":string}]}',
+    `ICP: ${icp}`,
+    'Signals:',
+    ...signals.map((s: any, i: number) => `#${i} source=${String(s?.source||'unknown')} author=${String(s?.author||'')} engagement=${String(s?.engagement||'')} url=${String(s?.url||'')} text=${String(s?.text||'').slice(0,500)}`),
+  ].join('\n');
+
+  try {
+    const completion = await runChatCompletion({
+      temperature: 0.2,
+      maxTokens: 1200,
+      responseFormat: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: 'Return valid JSON only.' },
+        { role: 'user', content: prompt },
+      ],
+    });
+    const raw = completion.choices?.[0]?.message?.content || '{"results":[]}';
+    let parsed: any = { results: [] };
+    try { parsed = JSON.parse(raw); } catch { parsed = { results: [], raw }; }
+    return res.json({ ok: true, provider: (completion as any).provider || null, ...parsed });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+app.post('/api/marketing/apify-scout', async (req: Request, res: Response) => {
+  if (!APIFY_API_TOKEN) return res.status(400).json({ error: 'APIFY_API_TOKEN not configured' });
+  const actorId = String(req.body?.actorId || APIFY_ACTOR_ID).replace(/\//g, '~');
+  const input = (req.body?.input && typeof req.body.input === 'object') ? req.body.input : {};
+  try {
+    const url = `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/run-sync-get-dataset-items?token=${encodeURIComponent(APIFY_API_TOKEN)}`;
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const text = await r.text();
+    let items: any = null;
+    try { items = JSON.parse(text); } catch { items = text; }
+    if (!r.ok) return res.status(r.status).json({ error: 'Apify run failed', detail: items });
+    const list = Array.isArray(items) ? items : [];
+    return res.json({ ok: true, actorId, count: list.length, items: list.slice(0, 50) });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+
+// ---------------------------------------------------------------------
 // PUSH NOTIFICATIONS (Web Push — PWA)
 // In-memory subscription store; swap for a durable table when scaling.
 // ---------------------------------------------------------------------
