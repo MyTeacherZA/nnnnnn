@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   CreditCard,
@@ -15,9 +15,11 @@ import { fetchAiUsage } from '../services/aiUsage';
 import { subscriptionBadgeLabel } from '../services/subscription';
 import { AiQuota, AiUsageSummary } from '../types';
 import { PayPalSubscribeButton } from './PayPalSubscribeButton';
+import { PaddleSubscribeButton } from './PaddleSubscribeButton';
 
 interface Plan {
   planId?: string;
+  priceId?: string;
   label: string;
   price: string;
   currency: string;
@@ -29,7 +31,14 @@ interface PlansResponse {
   plans: Record<string, Plan>;
 }
 
-const CURRENCY_SYMBOL: Record<string, string> = { USD: '$', GBP: '£', EUR: '€', ZAR: 'R' };
+interface PaddleConfig {
+  configured: boolean;
+  environment?: string;
+  clientToken?: string;
+  prices: Record<string, Plan & { priceId?: string }>;
+}
+
+const CURRENCY_SYMBOL: Record<string, string> = { USD: '$', GBP: 'Â£', EUR: 'â‚¬', ZAR: 'R' };
 
 const planName = (key: string, plan: Plan) => {
   if (key.includes('weekly')) return 'Weekly pass';
@@ -49,6 +58,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
 }) => {
   const { student, account, subscription, refreshSubscription, setIsContactModalOpen } = useApp();
   const [plans, setPlans] = useState<PlansResponse | null>(null);
+  const [paddle, setPaddle] = useState<PaddleConfig | null>(null);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<{ key: string; plan: Plan } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +76,10 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
       .then((r) => r.json())
       .then(setPlans)
       .catch(() => setError('Could not load subscription plans. Please try again.'));
+    fetch('/api/billing/paddle/config')
+      .then((r) => r.json())
+      .then(setPaddle)
+      .catch(() => {});
 
     // Pull referral stats for the 30-users-free promotion.
     if (email) {
@@ -93,17 +107,15 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
   }, [open]);
 
   const orderedPlans = useMemo(() => {
-    if (!plans?.plans) return [];
-    // STRICT country pricing: only ever surface the plan matching the learner's
-    // country currency (USD for US, GBP for UK). Never show both to one learner.
-    const entries = Object.entries(plans.plans).filter(([key]) => key.endsWith(preferred.toLowerCase()));
+    const source = (paddle?.configured ? paddle.prices : plans?.plans) || {};
+    const entries = Object.entries(source).filter(([key]) => key.endsWith(preferred.toLowerCase()));
     return entries.sort(([a], [b]) => {
       const aPreferred = a.endsWith(preferred.toLowerCase()) ? -1 : 1;
       const bPreferred = b.endsWith(preferred.toLowerCase()) ? -1 : 1;
       if (aPreferred !== bPreferred) return aPreferred - bPreferred;
       return a.localeCompare(b);
     });
-  }, [plans, preferred]);
+  }, [plans, paddle, preferred]);
 
   const subscribe = async (planKey: string) => {
     setBusyPlan(planKey);
@@ -139,6 +151,12 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
     onClose();
   };
 
+  const onPaddleApproved = async () => {
+    await refreshSubscription();
+    setSelectedPlan(null);
+    onClose();
+  };
+
   if (!open) return null;
 
   const statusLabel = subscriptionBadgeLabel(subscription);
@@ -146,7 +164,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
   const isTrial = subscription?.status === 'trial';
   const isAdmin = subscription?.isAdmin === true;
   const trialUsage = subscription?.trialUsage;
-  const paymentsConfigured = plans?.configured !== false;
+  const paymentsConfigured = (paddle?.configured || plans?.configured) !== false;
 
   return (
     <div
@@ -173,7 +191,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
               Unlock your private tutor
             </h2>
             <p className="text-xs text-slate-400">
-              One subscription. Tutoring, Study, Roadmap and Exam — anywhere, anytime.
+              One subscription. Tutoring, Study, Roadmap and Exam â€” anywhere, anytime.
             </p>
           </div>
         </div>
@@ -202,7 +220,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
 
         {isAdmin && (
           <div className="mt-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-            <p className="text-sm font-bold text-emerald-300">Admin account — unlimited access</p>
+            <p className="text-sm font-bold text-emerald-300">Admin account â€” unlimited access</p>
             <p className="text-xs text-emerald-100/80 mt-1">
               Every agent, including Exam generation, is unlocked with no trial limits, no usage
               metering and no payment required.
@@ -228,13 +246,13 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
           <div className="mt-3 rounded-2xl border border-slate-700/70 bg-slate-900/50 px-4 py-3">
             <div className="text-xs font-bold text-slate-200">AI usage this month</div>
             <div className="mt-1 text-[11px] text-slate-400">
-              {aiUsage.usage.calls} agent call{aiUsage.usage.calls === 1 ? '' : 's'} ·{' '}
-              {aiUsage.usage.totalTokens.toLocaleString()} tokens used ·{' '}
+              {aiUsage.usage.calls} agent call{aiUsage.usage.calls === 1 ? '' : 's'} Â·{' '}
+              {aiUsage.usage.totalTokens.toLocaleString()} tokens used Â·{' '}
               {(aiUsage.quota.allowanceTokens - aiUsage.quota.usedTokens).toLocaleString()} of{' '}
               {aiUsage.quota.allowanceTokens.toLocaleString()} tokens remaining
-              {aiUsage.quota.resetAt ? ` · resets ${new Date(aiUsage.quota.resetAt).toLocaleDateString()}` : ''}
+              {aiUsage.quota.resetAt ? ` Â· resets ${new Date(aiUsage.quota.resetAt).toLocaleDateString()}` : ''}
               {!aiUsage.quota.allowed ? (
-                <span className="ml-1 text-amber-300 font-semibold">— quota reached</span>
+                <span className="ml-1 text-amber-300 font-semibold">â€” quota reached</span>
               ) : null}
             </div>
           </div>
@@ -242,10 +260,10 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
 
         <ul className="mt-5 grid sm:grid-cols-2 gap-x-6 gap-y-2 text-xs text-slate-300">
           {[
-            'Socratic Tutoring agent — guided, never just answers',
-            'Study agent — notes, summaries and flashcards',
+            'Socratic Tutoring agent â€” guided, never just answers',
+            'Study agent â€” notes, summaries and flashcards',
             'Personalised Study Roadmap',
-            'Exam agent — full simulated papers',
+            'Exam agent â€” full simulated papers',
             'Bound to your Firmament cognitive profile',
             'US, UK and CAPS curriculum support',
           ].map((item) => (
@@ -274,7 +292,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
           ) : !plans ? (
             <div className="flex items-center justify-center py-8 text-slate-400 text-sm gap-2">
               <Loader2 className="w-4 h-4 animate-spin" />
-              Loading plans…
+              Loading plansâ€¦
             </div>
           ) : !paymentsConfigured ? (
             <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5 text-center">
@@ -327,11 +345,11 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
                       </span>
                     </p>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      {plan.currency} · full access · cancel anytime
+                      {plan.currency} Â· full access Â· cancel anytime
                     </p>
                     <span className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-sky-300">
                       {selectedPlan?.key === key
-                        ? 'Selected — use the PayPal button below'
+                        ? 'Selected â€” use the PayPal button below'
                         : 'Choose plan'}
                     </span>
                   </button>
@@ -340,30 +358,55 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
             </div>
           )}
 
-          {!isAdmin && selectedPlan && (
+                    {!isAdmin && selectedPlan && (
             <div className="mt-5 rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4">
               <p className="text-xs font-bold text-sky-200">
-                Checkout — {planName(selectedPlan.key, selectedPlan.plan)} ·{' '}
+                Checkout â€” {planName(selectedPlan.key, selectedPlan.plan)} Â· {' '}
                 {CURRENCY_SYMBOL[selectedPlan.plan.currency] || selectedPlan.plan.currency}
                 {selectedPlan.plan.price}/{selectedPlan.plan.cycle === 'monthly' ? 'month' : 'week'}
               </p>
-              <PayPalSubscribeButton
-                planId={selectedPlan.plan.planId || ''}
-                planKey={selectedPlan.key}
-                email={email}
-                onSuccess={onPayPalApproved}
-                onError={setError}
-              />
-              <button
-                onClick={() => subscribe(selectedPlan.key)}
-                disabled={!!busyPlan}
-                className="mt-3 text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50"
-              >
-                Having trouble? Open PayPal checkout directly
-              </button>
+
+              {paddle?.configured && (paddle.prices?.[selectedPlan.key]?.priceId || (selectedPlan.plan as any).priceId) ? (
+                <div className="mt-3">
+                  <p className="text-[11px] text-emerald-300 font-semibold mb-2">Primary checkout (Paddle â€” Merchant of Record)</p>
+                  <PaddleSubscribeButton
+                    clientToken={paddle.clientToken || ''}
+                    environment={paddle.environment || 'sandbox'}
+                    priceId={String(paddle.prices?.[selectedPlan.key]?.priceId || (selectedPlan.plan as any).priceId || '')}
+                    planKey={selectedPlan.key}
+                    email={email}
+                    userId={student?.id}
+                    onSuccess={onPaddleApproved}
+                    onError={setError}
+                  />
+                </div>
+              ) : null}
+
+              {plans?.configured && plans.plans?.[selectedPlan.key]?.planId ? (
+                <div className="mt-4 pt-4 border-t border-slate-700/60">
+                  <p className="text-[11px] text-slate-400 font-semibold mb-2">Secondary option (PayPal)</p>
+                  <PayPalSubscribeButton
+                    planId={plans.plans[selectedPlan.key].planId || ''}
+                    planKey={selectedPlan.key}
+                    email={email}
+                    onSuccess={onPayPalApproved}
+                    onError={setError}
+                  />
+                  <button
+                    onClick={() => subscribe(selectedPlan.key)}
+                    disabled={!!busyPlan}
+                    className="mt-3 text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50"
+                  >
+                    Having trouble? Open PayPal checkout directly
+                  </button>
+                </div>
+              ) : null}
+
+              {!paddle?.configured && !(plans?.configured && plans.plans?.[selectedPlan.key]?.planId) ? (
+                <p className="mt-3 text-xs text-rose-300">No checkout provider is configured for this plan yet.</p>
+              ) : null}
             </div>
           )}
-        </div>
 
         {/* Referral promotion: 30-paying-referrals-free-month */}
         {referral && (
@@ -375,11 +418,11 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
               <div>
                 <p className="text-xs font-bold text-emerald-300 uppercase tracking-wider">Refer a friend</p>
                 <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
-                  30 paying friends on your code → <strong className="text-emerald-300">1 month free</strong>.
+                  30 paying friends on your code â†’ <strong className="text-emerald-300">1 month free</strong>.
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1.5">
                   {referral.granted
-                    ? '🎉 Bonus unlocked — your next month is on us.'
+                    ? 'ðŸŽ‰ Bonus unlocked â€” your next month is on us.'
                     : `${referral.uses} / ${referral.threshold} paid friends using your code.`}
                 </p>
               </div>
@@ -403,10 +446,11 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
         )}
 
         <p className="text-[10px] text-slate-500 mt-5 text-center">
-          Payments are processed securely by PayPal. Your learner profile and progress stay saved
+          Payments are processed securely (Paddle primary, PayPal secondary). Your learner profile and progress stay saved
           if you cancel.
         </p>
       </div>
     </div>
   );
 };
+

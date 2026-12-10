@@ -26,7 +26,7 @@ import { selectSourceChunksWithScore, isPossiblyOffTopic, detectStruggleSignal }
 import { searchWeb, detectNeedsWeb, webSearchConfigured } from './serverWebSearch';
 import { usResearchDomainsFor, buildUsStandardsNotes } from './serverUsStandardsNotes';
 import { embedTexts, embedOne, voyageConfigured, voyageModel } from './serverEmbeddings';
-import { createHash } from 'crypto';
+import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import webpush from 'web-push';
 import {
   pickFiles as pickCapsFiles,
@@ -88,7 +88,14 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const app = express();
 const port = parseInt(process.env.PORT || '8080', 10);
 
-app.use(express.json({ limit: '10mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf?.toString('utf8') || '';
+    },
+  }),
+);
 
 // In-memory cache mirror (L1). Upstash is the shared L2 when configured.
 const cacheVault = new Map<string, { data: any; expiry: number }>();
@@ -5071,6 +5078,69 @@ app.post('/api/referrals/me', async (req: Request, res: Response) => {
 const PAYPAL_MODE = (process.env.PAYPAL_MODE || 'sandbox').toLowerCase();
 const PAYPAL_BASE = PAYPAL_MODE === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
+// ---------------------------------------------------------------------
+// PADDLE BILLING (Primary MoR) + PayPal (secondary)
+// ---------------------------------------------------------------------
+const PADDLE_ENV = (process.env.PADDLE_ENV || 'sandbox').toLowerCase();
+const PADDLE_API_BASE = PADDLE_ENV === 'live' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
+const PADDLE_CLIENT_TOKEN = process.env.PADDLE_CLIENT_TOKEN || process.env.VITE_PADDLE_CLIENT_TOKEN || '';
+const PADDLE_API_KEY = process.env.PADDLE_API_KEY || '';
+const PADDLE_WEBHOOK_SECRET = process.env.PADDLE_WEBHOOK_SECRET || '';
+
+const PADDLE_PRICES: Record<string, { priceId: string; label: string; price: string; currency: string; cycle: string }> = {
+  monthly_usd: { priceId: process.env.PADDLE_PRICE_MONTHLY_USD || '', label: '1 month', price: '19.99', currency: 'USD', cycle: 'monthly' },
+  monthly_gbp: { priceId: process.env.PADDLE_PRICE_MONTHLY_GBP || '', label: '1 month', price: '19.99', currency: 'GBP', cycle: 'monthly' },
+};
+const PADDLE_PUBLIC_PRICES: Record<string, { priceId: string; label: string; price: string; currency: string; cycle: string }> = Object.fromEntries(
+  Object.entries(PADDLE_PRICES).filter(([, v]) => !!v.priceId),
+);
+
+function paddleConfigured(): boolean {
+  return Boolean(PADDLE_CLIENT_TOKEN && Object.values(PADDLE_PRICES).some((p) => !!p.priceId));
+}
+
+function verifyPaddleSignature(rawBody: string, signatureHeader: string): boolean {
+  if (!PADDLE_WEBHOOK_SECRET || !signatureHeader || !rawBody) return false;
+  try {
+    const parts = Object.fromEntries(
+      signatureHeader.split(';').map((part) => {
+        const [k, ...rest] = part.split('=');
+        return [k.trim(), rest.join('=')];
+      }),
+    );
+    const ts = parts.ts;
+    const h1 = parts.h1;
+    if (!ts || !h1) return false;
+    const payload = `${ts}:${rawBody}`;
+    const digest = createHmac('sha256', PADDLE_WEBHOOK_SECRET).update(payload).digest('hex');
+    const a = Buffer.from(digest, 'hex');
+    const b = Buffer.from(h1, 'hex');
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+async function paddleApi(path: string, init?: RequestInit): Promise<any> {
+  const res = await fetch(`${PADDLE_API_BASE}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${PADDLE_API_KEY}`,
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let json: any = null;
+  try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
+  if (!res.ok) {
+    const msg = json?.error?.detail || json?.error?.message || json?.message || `Paddle API ${res.status}`;
+    throw new Error(msg);
+  }
+  return json;
+}
+
 async function paypalAccessToken(): Promise<string> {
   const id = process.env.PAYPAL_CLIENT_ID || '';
   const secret = process.env.PAYPAL_CLIENT_SECRET || '';
@@ -5096,13 +5166,14 @@ const PAYPAL_PUBLIC_PLANS: Record<string, { planId: string; label: string; price
   Object.entries(PAYPAL_PLANS).filter(([, v]) => v.cycle === 'monthly'),
 );
 
-/** Billing is enforced only once PayPal credentials + at least one plan exist. */
+/** Billing is enforced once PayPal OR Paddle is configured. Paddle is primary MoR. */
 function subscriptionsConfigured(): boolean {
-  return Boolean(
+  const paypalOk = Boolean(
     process.env.PAYPAL_CLIENT_ID &&
       process.env.PAYPAL_CLIENT_SECRET &&
       Object.values(PAYPAL_PLANS).some((plan) => !!plan.planId)
   );
+  return paddleConfigured() || paypalOk;
 }
 
 interface BillingAccess {
@@ -5614,6 +5685,158 @@ app.post('/api/billing/paypal/webhook', async (req: Request, res: Response) => {
       console.error('Webhook DB upsert failed:', e?.message || e);
     }
   }
+  return res.json({ received: true });
+});
+
+// ---------------------------------------------------------------------
+// PADDLE BILLING ROUTES (primary MoR)
+// ---------------------------------------------------------------------
+app.get('/api/billing/paddle/config', (_req: Request, res: Response) => {
+  return res.json({
+    configured: paddleConfigured(),
+    provider: 'paddle',
+    environment: PADDLE_ENV,
+    clientToken: PADDLE_CLIENT_TOKEN,
+    prices: PADDLE_PUBLIC_PRICES,
+  });
+});
+
+app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
+  const { transactionId, email: rawEmail } = req.body || {};
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!transactionId) return res.status(400).json({ success: false, error: 'transactionId required' });
+  if (!paddleConfigured() || !PADDLE_API_KEY) {
+    return res.json({ success: false, configured: false, error: 'Paddle is not configured.' });
+  }
+
+  try {
+    const txResp = await paddleApi(`/transactions/${encodeURIComponent(String(transactionId))}?include=subscription`);
+    const tx = txResp?.data || txResp;
+    const status = String(tx?.status || '').toLowerCase();
+    const subscriptionId = String(tx?.subscription_id || tx?.subscription?.id || '');
+    const custom = tx?.custom_data || {};
+    const priceId = tx?.details?.line_items?.[0]?.price_id || tx?.items?.[0]?.price?.id || null;
+    const nextBilling = tx?.subscription?.next_billed_at || tx?.billing_period?.ends_at || null;
+
+    const client = getServiceSupabaseClient();
+    let profile: any = null;
+    if (client) {
+      if (email) profile = await findProfileByEmail(client, email);
+      if (!profile && custom?.userId) {
+        const { data } = await client.from('student_profiles').select('*').eq('id', custom.userId).maybeSingle();
+        profile = data || null;
+      }
+      if (!profile && custom?.email) {
+        profile = await findProfileByEmail(client, String(custom.email).toLowerCase());
+      }
+
+      const providerSubId = subscriptionId || `paddle-tx-${transactionId}`;
+      const { data: prior } = await client
+        .from('subscriptions')
+        .select('status')
+        .eq('provider_subscription_id', providerSubId)
+        .maybeSingle();
+      const wasActive = String(prior?.status || '').toLowerCase() === 'active';
+      const mappedStatus = status === 'completed' || status === 'paid' || status === 'active' ? 'active' : status || 'pending';
+
+      await client.from('subscriptions').upsert(
+        {
+          user_id: profile?.id || custom?.userId || null,
+          provider: 'paddle',
+          provider_subscription_id: providerSubId,
+          plan_id: priceId,
+          status: mappedStatus,
+          current_period_end: nextBilling,
+          raw_event: tx,
+        },
+        { onConflict: 'provider_subscription_id' },
+      );
+
+      if (profile?.id) {
+        await client.from('student_profiles').update({ subscription_status: mappedStatus }).eq('id', profile.id);
+      }
+
+      if ((profile?.id || custom?.userId) && mappedStatus === 'active' && !wasActive) {
+        await maybeCreditReferral(client, profile?.id || custom?.userId);
+      }
+    }
+
+    const mappedStatus = status === 'completed' || status === 'paid' || status === 'active' ? 'active' : status || 'pending';
+    const access = computeBillingAccess(
+      {
+        subscription_status: mappedStatus,
+        trial_expires_at: profile?.trial_expires_at,
+        plan_id: priceId,
+        provider: 'paddle',
+        current_period_end: nextBilling,
+      },
+      true,
+    );
+
+    return res.json({ success: true, configured: true, status: mappedStatus, access });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+});
+
+app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
+  const rawBody = (req as any).rawBody || JSON.stringify(req.body || {});
+  const signature = String(req.headers['paddle-signature'] || '');
+  if (PADDLE_WEBHOOK_SECRET) {
+    const ok = verifyPaddleSignature(rawBody, signature);
+    if (!ok) return res.status(400).json({ error: 'Invalid Paddle signature' });
+  }
+
+  const event = req.body || {};
+  const eventType = String(event?.event_type || '');
+  const data = event?.data || {};
+  const subscriptionId = String(data?.subscription_id || data?.id || '');
+  const statusRaw = String(data?.status || '').toLowerCase();
+  const mappedStatus =
+    statusRaw === 'active' || statusRaw === 'trialing' ? 'active'
+      : statusRaw === 'past_due' ? 'past_due'
+      : statusRaw === 'paused' ? 'paused'
+      : statusRaw === 'canceled' || statusRaw === 'cancelled' ? 'canceled'
+      : statusRaw || eventType.toLowerCase();
+  const custom = data?.custom_data || {};
+  const uid = custom?.userId || null;
+  const nextBilling = data?.next_billed_at || data?.current_billing_period?.ends_at || null;
+  const priceId = data?.items?.[0]?.price?.id || data?.details?.line_items?.[0]?.price_id || null;
+
+  const supa = getServiceSupabaseClient();
+  if (supa && subscriptionId) {
+    try {
+      const { data: prior } = await supa
+        .from('subscriptions')
+        .select('status')
+        .eq('provider_subscription_id', subscriptionId)
+        .maybeSingle();
+      const wasActive = String(prior?.status || '').toLowerCase() === 'active';
+
+      await supa.from('subscriptions').upsert(
+        {
+          user_id: uid,
+          provider: 'paddle',
+          provider_subscription_id: subscriptionId,
+          plan_id: priceId,
+          status: mappedStatus,
+          current_period_end: nextBilling,
+          raw_event: event,
+        },
+        { onConflict: 'provider_subscription_id' },
+      );
+
+      if (uid && mappedStatus) {
+        await supa.from('student_profiles').update({ subscription_status: mappedStatus }).eq('id', uid);
+      }
+      if (uid && mappedStatus === 'active' && !wasActive) {
+        await maybeCreditReferral(supa, uid);
+      }
+    } catch (e: any) {
+      console.error('Paddle webhook DB upsert failed:', e?.message || e);
+    }
+  }
+
   return res.json({ received: true });
 });
 
