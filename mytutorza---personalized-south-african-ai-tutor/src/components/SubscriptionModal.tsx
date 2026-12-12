@@ -24,6 +24,7 @@ interface Plan {
   price: string;
   currency: string;
   cycle: string;
+  note?: string;
 }
 
 interface PlansResponse {
@@ -41,9 +42,10 @@ interface PaddleConfig {
 const CURRENCY_SYMBOL: Record<string, string> = { USD: '$', GBP: 'Â£', EUR: 'â‚¬', ZAR: 'R' };
 
 const planName = (key: string, plan: Plan) => {
+  if (plan.label) return plan.label;
   if (key.includes('weekly')) return 'Weekly pass';
   if (key.includes('monthly')) return 'Monthly plan';
-  return plan.label;
+  return key;
 };
 
 /** Internal PayPal plan keys -> which learners should see them first. */
@@ -315,7 +317,8 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
             <div className="grid sm:grid-cols-2 gap-3">
               {orderedPlans.map(([key, plan]) => {
                 const symbol = CURRENCY_SYMBOL[plan.currency] || `${plan.currency} `;
-                const popular = key.includes('monthly');
+                const isPlanA = key.startsWith('plan_a_');
+                const popular = isPlanA || key.includes('monthly');
                 return (
                   <button
                     key={key}
@@ -332,7 +335,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
                   >
                     {popular && (
                       <span className="absolute -top-2.5 left-4 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-sky-500 text-white">
-                        Best value
+                        {isPlanA ? 'Holiday Fever' : 'Best value'}
                       </span>
                     )}
                     <p className="text-xs font-bold text-slate-300">{planName(key, plan)}</p>
@@ -344,13 +347,16 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
                         / {plan.cycle === 'weekly' ? 'week' : 'month'}
                       </span>
                     </p>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      {plan.currency} Â· full access Â· cancel anytime
-                    </p>
+                    <p className="text-[11px] text-slate-400 mt-1">{plan.currency} · full access</p>
+                    {plan.note ? (
+                      <p className={`text-[11px] mt-2 leading-snug ${isPlanA ? 'text-amber-200 font-semibold' : 'text-slate-300'}`}>
+                        {isPlanA ? <strong>Condition: </strong> : null}{plan.note}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 mt-2">Cancel anytime</p>
+                    )}
                     <span className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-sky-300">
-                      {selectedPlan?.key === key
-                        ? 'Selected â€” use the PayPal button below'
-                        : 'Choose plan'}
+                      {selectedPlan?.key === key ? 'Selected — choose checkout below' : 'Choose plan'}
                     </span>
                   </button>
                 );

@@ -5087,12 +5087,19 @@ const PADDLE_CLIENT_TOKEN = process.env.PADDLE_CLIENT_TOKEN || process.env.VITE_
 const PADDLE_API_KEY = process.env.PADDLE_API_KEY || '';
 const PADDLE_WEBHOOK_SECRET = process.env.PADDLE_WEBHOOK_SECRET || '';
 
-const PADDLE_PRICES: Record<string, { priceId: string; label: string; price: string; currency: string; cycle: string }> = {
-  monthly_usd: { priceId: process.env.PADDLE_PRICE_MONTHLY_USD || '', label: '1 month', price: '19.99', currency: 'USD', cycle: 'monthly' },
-  monthly_gbp: { priceId: process.env.PADDLE_PRICE_MONTHLY_GBP || '', label: '1 month', price: '19.99', currency: 'GBP', cycle: 'monthly' },
+const PADDLE_PRICES: Record<string, { priceId: string; label: string; price: string; currency: string; cycle: string; note?: string }> = {
+  // Plan A — Holiday Fever (promo): $19.99/mo for 12 months, then $29.99/mo. Missed month => defaults to $29.99.
+  plan_a_usd: { priceId: process.env.PADDLE_PRICE_PLAN_A_USD || process.env.PADDLE_PRICE_MONTHLY_USD || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'USD', cycle: 'monthly', note: 'First 12 months at $19.99/mo, then $29.99/mo. If any month is skipped or missed, the rate defaults to $29.99/mo.' },
+  plan_a_gbp: { priceId: process.env.PADDLE_PRICE_PLAN_A_GBP || process.env.PADDLE_PRICE_MONTHLY_GBP || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'GBP', cycle: 'monthly', note: 'First 12 months at £19.99/mo, then £29.99/mo. If any month is skipped or missed, the rate defaults to £29.99/mo.' },
+  // Plan A revert/standard rate after missed payment
+  plan_a_standard_usd: { priceId: process.env.PADDLE_PRICE_STANDARD_USD || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'USD', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
+  plan_a_standard_gbp: { priceId: process.env.PADDLE_PRICE_STANDARD_GBP || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'GBP', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
+  // Plan B — Holiday Special: $23.99/mo month-to-month
+  plan_b_usd: { priceId: process.env.PADDLE_PRICE_PLAN_B_USD || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'USD', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
+  plan_b_gbp: { priceId: process.env.PADDLE_PRICE_PLAN_B_GBP || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'GBP', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
 };
-const PADDLE_PUBLIC_PRICES: Record<string, { priceId: string; label: string; price: string; currency: string; cycle: string }> = Object.fromEntries(
-  Object.entries(PADDLE_PRICES).filter(([, v]) => !!v.priceId),
+const PADDLE_PUBLIC_PRICES: Record<string, { priceId: string; label: string; price: string; currency: string; cycle: string; note?: string }> = Object.fromEntries(
+  Object.entries(PADDLE_PRICES).filter(([key, v]) => !!v.priceId && (key.startsWith('plan_a_usd') || key.startsWith('plan_a_gbp') || key.startsWith('plan_b_'))),
 );
 
 function paddleConfigured(): boolean {
@@ -5142,8 +5149,9 @@ async function paddleApi(path: string, init?: RequestInit): Promise<any> {
 }
 
 async function paypalAccessToken(): Promise<string> {
-  const id = process.env.PAYPAL_CLIENT_ID || '';
-  const secret = process.env.PAYPAL_CLIENT_SECRET || '';
+  const id = (process.env.PAYPAL_CLIENT_ID || '').trim();
+  const secret = (process.env.PAYPAL_CLIENT_SECRET || '').trim();
+  if (!id || !secret) throw new Error('PayPal credentials missing (PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET)');
   const basic = Buffer.from(`${id}:${secret}`).toString('base64');
   const r = await fetch(`${PAYPAL_BASE}/v1/oauth2/token`, {
     method: 'POST',
@@ -5151,19 +5159,30 @@ async function paypalAccessToken(): Promise<string> {
     body: 'grant_type=client_credentials',
   });
   const j: any = await r.json();
-  if (!j.access_token) throw new Error(j.error_description || 'PayPal auth failed');
+  if (!j.access_token) {
+    const desc = j.error_description || j.error || 'PayPal auth failed';
+    throw new Error(`${desc} (mode=${PAYPAL_MODE}, base=${PAYPAL_BASE}). Check PAYPAL_MODE matches the app credentials (sandbox vs live) and that CLIENT_ID/SECRET are from the same PayPal app.`);
+  }
   return j.access_token;
 }
 
-const PAYPAL_PLANS: Record<string, { planId: string; label: string; price: string; currency: string; cycle: string }> = {
+const PAYPAL_PLANS: Record<string, { planId: string; label: string; price: string; currency: string; cycle: string; note?: string }> = {
   weekly_usd: { planId: process.env.PAYPAL_PLAN_WEEKLY_USD || '', label: '7 days', price: '2.99', currency: 'USD', cycle: 'weekly' },
   monthly_usd: { planId: process.env.PAYPAL_PLAN_MONTHLY_USD || '', label: '1 month', price: '19.99', currency: 'USD', cycle: 'monthly' },
   weekly_gbp: { planId: process.env.PAYPAL_PLAN_WEEKLY_GBP || '', label: '7 days', price: '2.50', currency: 'GBP', cycle: 'weekly' },
   monthly_gbp: { planId: process.env.PAYPAL_PLAN_MONTHLY_GBP || '', label: '1 month', price: '19.99', currency: 'GBP', cycle: 'monthly' },
+  // Plan A — Holiday Fever promo (maps to existing monthly plan IDs as fallback)
+  plan_a_usd: { planId: process.env.PAYPAL_PLAN_A_USD || process.env.PAYPAL_PLAN_MONTHLY_USD || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'USD', cycle: 'monthly', note: 'First 12 months at $19.99/mo, then $29.99/mo. If any month is skipped or missed, the rate defaults to $29.99/mo.' },
+  plan_a_gbp: { planId: process.env.PAYPAL_PLAN_A_GBP || process.env.PAYPAL_PLAN_MONTHLY_GBP || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'GBP', cycle: 'monthly', note: 'First 12 months at £19.99/mo, then £29.99/mo. If any month is skipped or missed, the rate defaults to £29.99/mo.' },
+  plan_a_standard_usd: { planId: process.env.PAYPAL_PLAN_STANDARD_USD || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'USD', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
+  plan_a_standard_gbp: { planId: process.env.PAYPAL_PLAN_STANDARD_GBP || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'GBP', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
+  // Plan B — Holiday Special
+  plan_b_usd: { planId: process.env.PAYPAL_PLAN_B_USD || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'USD', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
+  plan_b_gbp: { planId: process.env.PAYPAL_PLAN_B_GBP || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'GBP', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
 };
 
-const PAYPAL_PUBLIC_PLANS: Record<string, { planId: string; label: string; price: string; currency: string; cycle: string }> = Object.fromEntries(
-  Object.entries(PAYPAL_PLANS).filter(([, v]) => v.cycle === 'monthly'),
+const PAYPAL_PUBLIC_PLANS: Record<string, { planId: string; label: string; price: string; currency: string; cycle: string; note?: string }> = Object.fromEntries(
+  Object.entries(PAYPAL_PLANS).filter(([key, v]) => v.cycle === 'monthly' && (key.startsWith('plan_a_') || key.startsWith('plan_b_'))),
 );
 
 /** Billing is enforced once PayPal OR Paddle is configured. Paddle is primary MoR. */
