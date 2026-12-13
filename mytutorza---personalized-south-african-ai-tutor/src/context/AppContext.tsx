@@ -20,6 +20,7 @@ import {
   AuthResult,
   SignInInput,
   SignUpInput,
+  adoptOAuthSession,
   getCurrentAccount,
   loginAccount,
   logoutAccount,
@@ -208,6 +209,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return stored?.subscription || null;
   });
 
+  // OAuth return (Google / Apple): Supabase keeps the provider session in the
+  // URL after the redirect. Adopt it into the app session so the learner lands
+  // in onboarding with their email already captured.
+  useEffect(() => {
+    let alive = true;
+    adoptOAuthSession()
+      .then((result) => {
+        if (!alive || !result?.ok || !result.account) return;
+        setAccount(result.account);
+        setIsOnboardingOpen(true);
+        try {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has('oauth')) {
+            url.searchParams.delete('oauth');
+            window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          }
+        } catch {
+          /* non-fatal */
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   // Hash routing: browser back/forward navigates BETWEEN APP VIEWS instead of
   // leaving the app, and every tab view is restorable from the URL.
   useEffect(() => {
@@ -346,6 +373,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               country: (p.country as any) || 'US',
               nation: p.nation,
               state: p.state || '',
+              accountRole: (p.account_role as 'parent' | 'student') || undefined,
+              childName: p.child_name || undefined,
+              guardianEmail: p.guardian_email || undefined,
               avatar: '',
               firmament: (j.firmament && (j.firmament as any).life_path) ? {
                 studentName: p.full_name || result.account.fullName,
