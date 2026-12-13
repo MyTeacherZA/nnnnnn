@@ -10,6 +10,7 @@ import {
 import { GRADES, US_GRADES, UK_GRADES, REGIONS_BY_COUNTRY, UK_NATIONS, UK_REGIONS, getSubjectsForGrade } from '../data/curriculumData';
 import { CountryCode, SubjectSlot } from '../types';
 import confetti from 'canvas-confetti';
+import { signInWithOAuth } from '../services/auth';
 import {
   X,
   Brain,
@@ -25,6 +26,7 @@ import {
   MapPin,
   BookOpen,
   User,
+  Users,
   Loader2,
   AlertCircle,
 } from 'lucide-react';
@@ -34,7 +36,13 @@ const inputClass =
 const labelClass =
   'text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1';
 
-type Step = 'account' | 'details' | 'subjects' | 'quiz' | 'result';
+type Step = 'role' | 'account' | 'details' | 'subjects' | 'quiz' | 'handoff' | 'result';
+
+/** Social sign-in buttons only appear for providers enabled on this build. */
+const OAUTH_PROVIDERS = String((import.meta as any).env?.VITE_OAUTH_PROVIDERS || '')
+  .split(',')
+  .map((p) => p.trim().toLowerCase())
+  .filter((p): p is 'google' | 'apple' => p === 'google' || p === 'apple');
 
 export const OnboardingModal: React.FC = () => {
   const {
@@ -62,9 +70,14 @@ export const OnboardingModal: React.FC = () => {
     return 'details';
   };
 
-  const [step, setStep] = useState<Step>(() => furthestStep(student));
+  const [step, setStep] = useState<Step>(() => (student ? furthestStep(student) : 'role'));
   const [resumeSeen, setResumeSeen] = useState(false);
   const [isLoginMode, setIsLoginMode] = useState(false);
+  // Who is setting the account up (asked once, before the email form).
+  const [accountRole, setAccountRole] = useState<'parent' | 'student' | ''>(
+    student?.accountRole || ''
+  );
+  const [childName, setChildName] = useState(student?.childName || '');
   const [busy, setBusy] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,8 +111,7 @@ export const OnboardingModal: React.FC = () => {
   // Hydration: when the server-side profile arrives AFTER this modal mounted,
   // populate every field from it so the learner resumes, never re-enters.
   useEffect(() => {
-    if (!student) return;
-    setFullName(student.fullName || '');
+    if (!student) return;    setFullName(student.fullName || '');
     setEmail(student.email || '');
     setPhone(student.phone || '');
     if (student.dateOfBirth) setDob(student.dateOfBirth);
@@ -112,7 +124,18 @@ export const OnboardingModal: React.FC = () => {
     }
     if (student.firmament?.rawAnswers) setAnswers(student.firmament.rawAnswers as AnswerMap);
     if (student.firmament) setCalculatedResult(student.firmament);
+    if (student.accountRole) setAccountRole(student.accountRole);
+    if (student.childName) setChildName(student.childName);
   }, [student?.id, student?.email]);
+
+  // OAuth sessions arrive without a local name/email in this component's state.
+  useEffect(() => {
+    const accountEmail = account?.email;
+    const accountName = account?.fullName;
+    if (accountEmail) setEmail((prev) => prev || accountEmail);
+    if (accountName) setFullName((prev) => prev || accountName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account?.email, account?.fullName]);
 
   // Auto-jump: when a hydrated but incomplete profile shows up while the user
   // is on the account step, slide them to the furthest completed step instead
@@ -148,6 +171,11 @@ export const OnboardingModal: React.FC = () => {
   const subjectOptions = getSubjectsForGrade(country, grade);
   const recommendedSubjects = subjectOptions.filter((s) => s.recommended);
   const subjectCatalog = subjectOptions;
+  // The learner whose profile the diagnostic builds. When a parent signs up we
+  // keep the parent's email on the account but use the child's name for the
+  // learner profile.
+  const learnerName =
+    (accountRole === 'parent' ? childName : fullName || account?.fullName || '').trim() || 'Learner';
   // Exactly 24 forced-choice items for this learner's grade (Grades 3–12).
   const questions = getPsychometricQuestions(grade);
 
@@ -199,7 +227,7 @@ export const OnboardingModal: React.FC = () => {
         if (result.needsEmailConfirmation) {
           setNotice('Account created. Check your inbox to confirm your email — you can carry on now.');
         }
-        setStep('details');
+        setStep(accountRole === 'parent' ? 'handoff' : 'details');
       }
     } catch (err: any) {
       setError(err?.message || 'Something went wrong. Please try again.');
@@ -208,8 +236,23 @@ export const OnboardingModal: React.FC = () => {
     }
   };
 
-  const requestPasswordReset = async () => {
+  const startOAuth = async (provider: 'google' | 'apple') => {
     setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const result = await signInWithOAuth(provider);
+      if (!result.ok) {
+        setError(result.error || 'Could not start social sign-in. Please use your email instead.');
+      }
+      // On success the browser is redirected to the provider, so busy stays on.
+    } finally {
+      // If we are still here, the redirect did not start.
+      if (!document.hidden) setBusy(false);
+    }
+  };
+
+  const requestPasswordReset = async () => {    setError(null);
     setNotice(null);
     if (!email.trim()) {
       setError('Enter your email address first, then tap "Forgot password?".');
@@ -321,7 +364,7 @@ export const OnboardingModal: React.FC = () => {
 
   /** Canonical learner profile payload shared by the pre-quiz and post-quiz saves. */
   const buildProfilePayload = () => ({
-    fullName: fullName || account?.fullName || 'Learner',
+    fullName: learnerName,
     email: email || account?.email || '',
     phone,
     dateOfBirth: dob,
@@ -330,6 +373,10 @@ export const OnboardingModal: React.FC = () => {
     nation: country === 'UK' ? nation : undefined,
     state: region,
     subjects: buildSubjectSlots(),
+    accountRole: accountRole || undefined,
+    childName: accountRole === 'parent' ? childName.trim() || undefined : undefined,
+    guardianEmail:
+      accountRole === 'parent' ? (email || account?.email || '').trim() || undefined : undefined,
     referralCode: referralCode.trim().toUpperCase() || undefined,
   });
 
@@ -395,7 +442,7 @@ export const OnboardingModal: React.FC = () => {
     }
 
     const profile = calculateFirmamentFromAnswers(
-      fullName || account?.fullName || 'Learner',
+      learnerName,
       dob,
       grade,
       updated,
@@ -436,7 +483,7 @@ export const OnboardingModal: React.FC = () => {
       // persisted before entering the workspace.
       await saveFirmamentProfile(calculatedResult, answers);
       await completeOnboarding({
-        fullName: fullName || account?.fullName || 'Learner',
+        fullName: learnerName,
         email: email || account?.email || '',
         phone,
         dateOfBirth: dob,
@@ -445,6 +492,10 @@ export const OnboardingModal: React.FC = () => {
         nation: country === 'UK' ? nation : undefined,
         state: region,
         subjects: buildSubjectSlots(),
+        accountRole: accountRole || undefined,
+        childName: accountRole === 'parent' ? childName.trim() || undefined : undefined,
+        guardianEmail:
+          accountRole === 'parent' ? (email || account?.email || '').trim() || undefined : undefined,
         firmament: calculatedResult,
         answers,
       });
@@ -514,8 +565,10 @@ export const OnboardingModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <GraduationCap className="w-5 h-5 text-sky-400" />
             <span className="text-xs font-black uppercase tracking-wider text-slate-300">
+              {step === 'role' && 'Before we start'}
               {step === 'account' && 'Step 1 of 4 · Create your account'}
-              {step === 'details' && 'Step 2 of 4 · About you'}
+              {step === 'handoff' && 'Hand over to your learner'}
+              {step === 'details' && (accountRole === 'parent' ? 'Step 2 of 4 · About your child' : 'Step 2 of 4 · About you')}
               {step === 'subjects' && 'Step 3 of 4 · Your subjects'}
               {step === 'quiz' && 'Step 4 of 4 · Firmament diagnostic'}
               {step === 'result' && 'You are all set'}
@@ -544,6 +597,134 @@ export const OnboardingModal: React.FC = () => {
           </div>
         )}
 
+        {/* STEP 0: WHO IS SIGNING UP */}
+        {step === 'role' && (
+          <div>
+            <div className="text-center mb-5">
+              <h2 className="text-2xl font-black text-white">Who is setting this up?</h2>
+              <p className="text-xs text-slate-400 mt-1">
+                This tells us whose email to capture — and who answers the diagnostic.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setAccountRole('parent')}
+                className={`text-left rounded-2xl border p-4 transition-colors cursor-pointer ${
+                  accountRole === 'parent'
+                    ? 'border-sky-500 bg-sky-950/40'
+                    : 'border-slate-700 bg-slate-900 hover:border-slate-500'
+                }`}
+              >
+                <Users className="w-5 h-5 text-sky-400 mb-2" />
+                <p className="text-sm font-extrabold text-white">I&apos;m a parent / guardian</p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Create the account with your email, then hand the device to your child to finish.
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountRole('student')}
+                className={`text-left rounded-2xl border p-4 transition-colors cursor-pointer ${
+                  accountRole === 'student'
+                    ? 'border-sky-500 bg-sky-950/40'
+                    : 'border-slate-700 bg-slate-900 hover:border-slate-500'
+                }`}
+              >
+                <User className="w-5 h-5 text-sky-400 mb-2" />
+                <p className="text-sm font-extrabold text-white">I&apos;m the student</p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Use your own email or a parent&apos;s email. A parent can help with payment later.
+                </p>
+              </button>
+            </div>
+
+            {accountRole === 'parent' && (
+              <div className="mt-4">
+                <label className={labelClass}>Your child&apos;s first name</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-3 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={childName}
+                    onChange={(e) => setChildName(e.target.value)}
+                    placeholder="e.g. Alex"
+                    className={`${inputClass} pl-9`}
+                  />
+                </div>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  We&apos;ll ask your child to finish the questions on this device.
+                </p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={!accountRole || (accountRole === 'parent' && !childName.trim())}
+              onClick={() =>
+                setStep(
+                  account
+                    ? accountRole === 'parent'
+                      ? 'handoff'
+                      : 'details'
+                    : 'account'
+                )
+              }
+              className="w-full btn-accent py-3 rounded-xl font-bold text-sm mt-4 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
+            >
+              Continue
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <p className="text-[11px] text-slate-400 text-center mt-4">
+              Already have an account?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsLoginMode(true);
+                  setStep('account');
+                }}
+                className="text-sky-400 font-bold hover:underline cursor-pointer"
+              >
+                Sign in
+              </button>
+            </p>
+          </div>
+        )}
+
+        {/* HANDOFF: PARENT -> CHILD */}
+        {step === 'handoff' && (
+          <div className="text-center py-4">
+            <div className="w-14 h-14 rounded-2xl btn-accent flex items-center justify-center mx-auto mb-4">
+              <Users className="w-7 h-7 text-white" />
+            </div>
+            <h2 className="text-2xl font-black text-white">
+              Hand the device to {childName.trim() || 'your child'}
+            </h2>
+            <p className="text-xs text-slate-400 mt-2 max-w-md mx-auto">
+              Your email is saved and the account is ready. {childName.trim() || 'Your child'} will now
+              answer a few questions about school and finish the setup — you can take the device back
+              afterwards.
+            </p>
+            <button
+              type="button"
+              onClick={() => setStep('details')}
+              className="w-full btn-accent py-3 rounded-xl font-bold text-sm mt-6 cursor-pointer flex items-center justify-center gap-2"
+            >
+              I&apos;m {childName.trim() || 'ready'} — let&apos;s go
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep('account')}
+              className="text-[11px] text-slate-500 hover:text-slate-300 mt-3 cursor-pointer"
+            >
+              Back to the account details
+            </button>
+          </div>
+        )}
+
         {/* STEP 1: ACCOUNT */}
         {step === 'account' && (
           <div>
@@ -569,12 +750,50 @@ export const OnboardingModal: React.FC = () => {
 
             <div className="text-center mb-5">
               <h2 className="text-2xl font-black text-white">
-                {isLoginMode ? 'Welcome back' : 'Create your learner account'}
+                {isLoginMode
+                  ? 'Welcome back'
+                  : accountRole === 'parent'
+                    ? 'Create your parent account'
+                    : 'Create your learner account'}
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Personalized tutoring grounded in your local curriculum, your grade and your Firmament profile.
+                {accountRole === 'parent'
+                  ? 'Your email keeps the account secure. Your child finishes the learner questions next.'
+                  : 'Personalized tutoring grounded in your local curriculum, your grade and your Firmament profile.'}
               </p>
             </div>
+
+            {!isLoginMode && OAUTH_PROVIDERS.length > 0 && (
+              <div className="mb-4 space-y-2">
+                {OAUTH_PROVIDERS.includes('google') && (
+                  <button
+                    type="button"
+                    onClick={() => startOAuth('google')}
+                    disabled={busy}
+                    className="w-full bg-white text-slate-900 py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    <span className="w-4 h-4 rounded-full bg-gradient-to-br from-blue-500 via-emerald-500 to-amber-400" />
+                    Continue with Google
+                  </button>
+                )}
+                {OAUTH_PROVIDERS.includes('apple') && (
+                  <button
+                    type="button"
+                    onClick={() => startOAuth('apple')}
+                    disabled={busy}
+                    className="w-full bg-black text-white border border-slate-700 py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    <span className="text-base leading-none">&#63743;</span>
+                    Continue with Apple
+                  </button>
+                )}
+                <div className="flex items-center gap-2 py-1">
+                  <span className="h-px flex-1 bg-slate-800" />
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500">or use email</span>
+                  <span className="h-px flex-1 bg-slate-800" />
+                </div>
+              </div>
+            )}
 
             <form onSubmit={submitAccount} className="space-y-3.5">
               {!isLoginMode && (
@@ -597,7 +816,9 @@ export const OnboardingModal: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className={labelClass}>Email</label>
+                  <label className={labelClass}>
+                    {accountRole === 'parent' ? 'Your email (parent/guardian)' : "Email (yours or a parent's)"}
+                  </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3 pointer-events-none" />
                     <input
@@ -606,10 +827,15 @@ export const OnboardingModal: React.FC = () => {
                       autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="student@example.com"
+                      placeholder={accountRole === 'parent' ? 'parent@example.com' : 'you@example.com'}
                       className={`${inputClass} pl-9`}
                     />
                   </div>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    {accountRole === 'parent'
+                      ? "Receipts and account recovery go here. Your child's learner profile uses their own name."
+                      : "Use your own email — or a parent/guardian's email — so an adult can be reached about the account."}
+                  </p>
                 </div>
                 <div>
                   <label className={labelClass}>Mobile number</label>
@@ -726,9 +952,13 @@ export const OnboardingModal: React.FC = () => {
         {step === 'details' && (
           <form onSubmit={submitDetails} className="space-y-4">
             <div>
-              <h2 className="text-xl font-black text-white">Tell us about you</h2>
+              <h2 className="text-xl font-black text-white">
+                {accountRole === 'parent' ? `Tell us about ${childName.trim() || 'your child'}` : 'Tell us about you'}
+              </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Your birthday, grade and {regionNoun} decide which curriculum is pushed to your agents.
+                {accountRole === 'parent'
+                  ? `Your child's birthday, grade and ${regionNoun} decide which curriculum is pushed to their agents.`
+                  : `Your birthday, grade and ${regionNoun} decide which curriculum is pushed to your agents.`}
               </p>
             </div>
 

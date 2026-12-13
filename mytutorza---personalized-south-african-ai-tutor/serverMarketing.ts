@@ -819,9 +819,20 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
       const database = sb();
       if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
 
-      const { data: leads } = await database.from('marketing_leads').select('stage,intent_label,intent_score,source,created_at');
-      const { data: content } = await database.from('marketing_content').select('status,platform,scheduled_for');
-      const { data: rollups } = await database.from('marketing_metrics_daily').select('*').order('day', { ascending: false }).limit(30);
+      const { data: leads, error: leadsError } = await database
+        .from('marketing_leads')
+        .select('stage,intent_label,intent_score,source,created_at');
+      if (leadsError) throw new Error(`marketing_leads: ${leadsError.message} (run supabase/marketing.sql)`);
+      const { data: content, error: contentError } = await database
+        .from('marketing_content')
+        .select('status,platform,scheduled_for');
+      if (contentError) throw new Error(`marketing_content: ${contentError.message} (run supabase/marketing.sql)`);
+      const { data: rollups, error: rollupsError } = await database
+        .from('marketing_metrics_daily')
+        .select('*')
+        .order('day', { ascending: false })
+        .limit(30);
+      if (rollupsError) throw new Error(`marketing_metrics_daily: ${rollupsError.message} (run supabase/marketing.sql)`);
 
       const rows: any[] = leads || [];
       const byStage: Record<string, number> = {};

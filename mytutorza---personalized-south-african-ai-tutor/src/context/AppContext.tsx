@@ -69,6 +69,9 @@ export interface OnboardingPayload {
   subjects: SubjectSlot[];
   firmament: FirmamentProfile;
   answers: Record<number, string>;
+  accountRole?: 'parent' | 'student';
+  childName?: string;
+  guardianEmail?: string;
 }
 
 interface AppContextType {
@@ -433,6 +436,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       country: payload.country,
       nation: payload.nation,
       state: payload.state,
+      accountRole: payload.accountRole,
+      childName: payload.childName,
+      guardianEmail: payload.guardianEmail,
       avatar: student?.avatar || '',
       firmament: payload.firmament,
       subjects: payload.subjects,

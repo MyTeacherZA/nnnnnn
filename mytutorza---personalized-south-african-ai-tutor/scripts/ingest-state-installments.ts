@@ -26,10 +26,27 @@ if (!url || !key) {
   console.error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
   process.exit(1);
 }
+if (!process.env.VOYAGE_API_KEY) {
+  console.error('Missing VOYAGE_API_KEY — state_reference uses 1024-dim Voyage embeddings.');
+  process.exit(1);
+}
 
 const supabase = createClient(url, key, { auth: { persistSession: false } });
-const files = fs.readdirSync(DIR).filter((f) => /\.md$/i.test(f));
-console.log(`Found ${files.length} installment files`);
+const files = fs
+  .readdirSync(DIR)
+  .filter((f) => /\.md$/i.test(f) && !/^readme\.md$/i.test(f))
+  .sort();
+console.log(`Found ${files.length} installment files: ${files.join(', ') || '(none)'}`);
+
+if (files.length) {
+  const { error: schemaError } = await supabase.from('state_reference').select('id').limit(1);
+  if (schemaError) {
+    console.error(
+      `state_reference is not ready: ${schemaError.message}. Run supabase/state_reference.sql first.`,
+    );
+    process.exit(1);
+  }
+}
 
 function chunkMarkdown(text: string, maxChars = 1400): string[] {
   const sections = text.split(/\n(?=#{1,4}\s)/);
