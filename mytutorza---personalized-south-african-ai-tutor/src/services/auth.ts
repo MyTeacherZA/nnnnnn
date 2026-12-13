@@ -272,4 +272,69 @@ export function findAccountNameByEmail(email: string): string | null {
   return record ? record.fullName : null;
 }
 
+// ---------------------------------------------------------------------------
+// OAuth (Google / Apple) — email capture path for sign-up.
+// The providers must be enabled in Supabase → Authentication → Providers, and
+// VITE_OAUTH_PROVIDERS must list them (e.g. "google,apple") for the buttons to
+// appear. Until then the email form keeps working exactly as before.
+// ---------------------------------------------------------------------------
+
+export type OAuthProvider = 'google' | 'apple';
+
+export async function signInWithOAuth(
+  provider: OAuthProvider
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Social sign-in is not configured on this deployment. Please use your email instead.',
+    };
+  }
+  try {
+    const redirectTo = `${window.location.origin}${window.location.pathname}?oauth=1`;
+    const { error } = await client.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo },
+    });
+    if (error) return { ok: false, error: error.message };
+    // The browser is redirecting to the provider; nothing else to do here.
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Could not start social sign-in.' };
+  }
+}
+
+/**
+ * After an OAuth redirect, Supabase keeps the session in the URL. Adopt it into
+ * the app's own session record so onboarding can continue normally.
+ * Returns null when there is no provider session or a session already exists.
+ */
+export async function adoptOAuthSession(): Promise<AuthResult | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  if (getCurrentAccount()) return null;
+  try {
+    const { data } = await client.auth.getSession();
+    const user = data?.session?.user;
+    if (!user?.email) return null;
+    const meta = (user.user_metadata || {}) as Record<string, any>;
+    const account: StudentAccount = {
+      id: user.id,
+      email: normalizeEmail(user.email),
+      phone: String(meta.phone || ''),
+      fullName: String(meta.full_name || meta.name || user.email.split('@')[0]),
+      provider: 'supabase',
+      emailConfirmed: Boolean(user.email_confirmed_at || user.confirmed_at),
+      createdAt: user.created_at || new Date().toISOString(),
+    };
+    saveSession(account);
+    return { ok: true, account };
+  } catch (err) {
+    console.warn('OAuth session adoption failed:', err);
+    return null;
+  }
+}
+
+
 

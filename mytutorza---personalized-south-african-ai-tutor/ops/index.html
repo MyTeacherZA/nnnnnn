@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>MyTutorZA · Marketing Ops</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #060b16;
+        --panel: #0d1526;
+        --panel-2: #131d33;
+        --line: #22304c;
+        --text: #e6edf7;
+        --muted: #8ba0bd;
+        --accent: #38bdf8;
+        --ok: #34d399;
+        --warn: #fbbf24;
+        --bad: #f87171;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: radial-gradient(1200px 600px at 10% -10%, #12213c 0%, var(--bg) 55%);
+        color: var(--text);
+        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      header {
+        display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+        padding: 14px 20px; border-bottom: 1px solid var(--line);
+        background: rgba(6, 11, 22, 0.85); backdrop-filter: blur(8px);
+        position: sticky; top: 0; z-index: 10;
+      }
+      header h1 { font-size: 15px; margin: 0; letter-spacing: .02em; }
+      header .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+      nav { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+      nav button { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 6px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+      nav button:hover { color: var(--text); background: var(--panel-2); }
+      nav button.active { color: #06121f; background: var(--accent); border-color: var(--accent); }
+      main { padding: 18px 20px 60px; max-width: 1240px; margin: 0 auto; }
+      section { display: none; }
+      section.active { display: block; }
+      .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
+      .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+      .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+      .stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+      .stat .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; }
+      .stat .v { font-size: 26px; font-weight: 800; margin-top: 4px; }
+      input, select, textarea, button { font: inherit; color: var(--text); }
+      input, select, textarea { width: 100%; background: #09112066; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; outline: none; }
+      input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+      textarea { resize: vertical; min-height: 90px; }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+      .row > * { flex: 1 1 160px; }
+      .row > .shrink { flex: 0 0 auto; }
+      label { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 5px; }
+      .btn { background: var(--accent); color: #06121f; border: 0; border-radius: 9px; padding: 9px 14px; font-weight: 800; cursor: pointer; }
+      .btn:hover { filter: brightness(1.08); }
+      .btn.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+      .btn.small { padding: 5px 9px; font-size: 12px; border-radius: 7px; }
+      .btn:disabled { opacity: .5; cursor: not-allowed; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+      th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+      .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 1px solid var(--line); }
+      .badge.hot { background: #450a0a; color: #fca5a5; border-color: #7f1d1d; }
+      .badge.optimistic { background: #422006; color: #fcd34d; border-color: #92400e; }
+      .badge.warm { background: #052e2b; color: #5eead4; border-color: #115e59; }
+      .badge.cold { background: #111827; color: #9ca3af; }
+      .badge.ok { background: #052e1b; color: #6ee7b7; border-color: #065f46; }
+      .badge.bad { background: #450a0a; color: #fca5a5; border-color: #7f1d1d; }
+      .muted { color: var(--muted); }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+      .trace { background: #070d1a; border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 460px; overflow: auto; }
+      .list-item { border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+      .flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .right { margin-left: auto; }
+      .toast { position: fixed; right: 16px; bottom: 16px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; max-width: 420px; display: none; z-index: 50; }
+      .toast.err { border-color: #7f1d1d; color: #fca5a5; }
+      #gate { max-width: 420px; margin: 16vh auto 0; }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="dot"></span>
+      <h1>MyTutorZA · Marketing Ops</h1>
+      <nav>
+        <button data-tab="dashboard" class="active">Dashboard</button>
+        <button data-tab="leads">Leads</button>
+        <button data-tab="content">Content</button>
+        <button data-tab="calendar">Calendar</button>
+        <button data-tab="law">Firmament Law</button>
+        <button data-tab="agent">Agent</button>
+        <button id="signOut" class="ghost">Sign out</button>
+      </nav>
+    </header>
+
+    <main>
+      <div id="gate" class="card">
+        <h2>Ops access</h2>
+        <p class="muted">Paste the <code>OPS_TOKEN</code> configured on the server. It stays in this browser only.</p>
+        <label>Ops token</label>
+        <input id="tokenInput" type="password" autocomplete="off" placeholder="ops_..." />
+        <div class="flex" style="margin-top: 12px">
+          <button id="saveToken" class="btn">Unlock</button>
+          <span id="gateMsg" class="muted"></span>
+        </div>
+      </div>
+
+      <div id="app" class="hidden">
+        <!-- DASHBOARD -->
+        <section id="tab-dashboard" class="active">
+          <div class="card">
+            <h2>Pipeline</h2>
+            <div class="grid" id="statGrid"></div>
+          </div>
+          <div class="card">
+            <h2>Leads by source</h2>
+            <div id="sourceList" class="mono muted">—</div>
+          </div>
+          <div class="card">
+            <h2>Quick actions</h2>
+            <div class="row">
+              <div>
+                <label>Apify actor</label>
+                <input id="quickActor" placeholder="apify/facebook-posts-scraper" />
+              </div>
+              <div>
+                <label>Search input (JSON)</label>
+                <input id="quickInput" value='{"query":"ai tutor","maxItems":20}' />
+              </div>
+              <div class="shrink"><button id="quickScout" class="btn">Scout + score</button></div>
+            </div>
+            <p id="quickScoutMsg" class="muted mono" style="margin-bottom: 0"></p>
+          </div>
+        </section>
+
+        <!-- LEADS -->
+        <section id="tab-leads">
+          <div class="card">
+            <h2>Leads</h2>
+            <div class="row">
+              <div><label>Search</label><input id="leadQuery" placeholder="email, name or handle" /></div>
+              <div><label>Stage</label>
+                <select id="leadStage">
+                  <option value="">All</option>
+                  <option>new</option><option>contacted</option><option>qualified</option>
+                  <option>checkout</option><option>won</option><option>lost</option>
+                </select>
+              </div>
+              <div><label>Intent</label>
+                <select id="leadLabel">
+                  <option value="">All</option><option>hot</option><option>optimistic</option><option>warm</option><option>cold</option>
+                </select>
+              </div>
+              <div class="shrink"><button id="loadLeads" class="btn">Load</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <div id="leadTable" class="muted">No leads loaded.</div>
+          </div>
+        </section>
+
+        <!-- CONTENT -->
+        <section id="tab-content">
+          <div class="card">
+            <h2>Generate content (bounded by Firmament law)</h2>
+            <div class="row">
+              <div><label>Platform</label>
+                <select id="contentPlatform">
+                  <option>tiktok</option><option>instagram</option><option>facebook</option><option>x</option><option>email</option>
+                </select>
+              </div>
+              <div><label>Kind</label>
+                <select id="contentKind"><option>post</option><option>reel</option><option>story</option><option>email</option></select>
+              </div>
+              <div style="flex: 2 1 320px"><label>Topic / angle</label><input id="contentTopic" placeholder="Why a private AI tutor beats waiting for a human tutor" /></div>
+              <div class="shrink"><button id="generateContent" class="btn">Generate</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Library</h2>
+            <div class="flex" style="margin-bottom: 10px">
+              <select id="contentFilter" style="max-width: 200px">
+                <option value="">All statuses</option>
+                <option>draft</option><option>approved</option><option>scheduled</option>
+                <option>ready</option><option>published</option><option>blocked</option><option>failed</option>
+              </select>
+              <button id="loadContent" class="btn ghost small">Refresh</button>
+            </div>
+            <div id="contentList" class="muted">Nothing yet.</div>
+          </div>
+        </section>
+
+        <!-- CALENDAR -->
+        <section id="tab-calendar">
+          <div class="card">
+            <h2>Next 21 days</h2>
+            <div class="flex" style="margin-bottom: 10px">
+              <button id="loadCalendar" class="btn ghost small">Refresh</button>
+            </div>
+            <div id="calendarList" class="muted">Nothing scheduled.</div>
+          </div>
+        </section>
+
+        <!-- LAW -->
+        <section id="tab-law">
+          <div class="card">
+            <h2>Active law</h2>
+            <div id="activeLaw" class="mono" style="max-height: 260px; overflow: auto">—</div>
+          </div>
+          <div class="card">
+            <h2>New instruction set</h2>
+            <div class="row">
+              <div><label>Name</label><input id="lawName" placeholder="Q1 Holiday campaign law" /></div>
+              <div><label>Scope</label>
+                <select id="lawScope"><option>marketing</option><option>content</option><option>scout</option><option>all</option></select>
+              </div>
+            </div>
+            <div style="margin-top: 10px">
+              <label>Instructions (the AI must stay inside these)</label>
+              <textarea id="lawBody" placeholder="Always mention the 5-hour free trial. Never discount below $19.99. Address parents, not minors..."></textarea>
+            </div>
+            <div class="row" style="margin-top: 10px">
+              <div><label>Banned phrases (one per line)</label><textarea id="lawBanned" style="min-height:70px" placeholder="guaranteed&#10;100% pass&#10;best in the world"></textarea></div>
+              <div><label>Required phrases (one per line)</label><textarea id="lawRequired" style="min-height:70px" placeholder="5-hour free trial"></textarea></div>
+              <div class="shrink"><label>Max caption chars</label><input id="lawMax" type="number" min="0" placeholder="2200" style="max-width:130px" /></div>
+            </div>
+            <div class="flex" style="margin-top: 10px">
+              <button id="saveLaw" class="btn">Publish new version</button>
+              <span id="lawMsg" class="muted"></span>
+            </div>
+          </div>
+          <div class="card">
+            <h2>History</h2>
+            <div id="lawList" class="muted">—</div>
+          </div>
+        </section>
+
+        <!-- AGENT -->
+        <section id="tab-agent">
+          <div class="card">
+            <h2>Run the agent</h2>
+            <label>Goal</label>
+            <textarea id="agentGoal">Scout fresh US parent conversations about exam stress, score them, and draft two TikTok posts for this week.</textarea>
+            <div class="row" style="margin-top: 10px">
+              <div class="shrink"><label>Max steps</label><input id="agentSteps" type="number" min="1" max="6" value="4" style="max-width:100px" /></div>
+              <div class="shrink"><button id="runAgent" class="btn">Run agent</button></div>
+            </div>
+            <p class="muted" style="margin-bottom:0">The agent uses your configured LLM lanes, Apify and the Firmament law. It cannot call tutoring endpoints.</p>
+          </div>
+          <div class="card">
+            <h2>Trace</h2>
+            <div id="agentTrace" class="trace mono">No run yet.</div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <div id="toast" class="toast"></div>
+
+    <script>
+      const TOKEN_KEY = 'mytutorza_ops_token';
+      let opsToken = localStorage.getItem(TOKEN_KEY) || '';
+
+      const $ = (id) => document.getElementById(id);
+      const esc = (v) =>
+        String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+      function toast(msg, isError) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.className = 'toast' + (isError ? ' err' : '');
+        el.style.display = 'block';
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => (el.style.display = 'none'), 4200);
+      }
+
+      async function api(path, options = {}) {
+        const res = await fetch('/api/marketing' + path, {
+          ...options,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-ops-token': opsToken,
+            ...(options.headers || {}),
+          },
+        });
+        const text = await res.text();
+        let json = null;
+        try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
+        if (!res.ok || json?.ok === false) {
+          throw new Error(json?.error || `Request failed (${res.status})`);
+        }
+        return json;
+      }
+
+      function unlock() {
+        $('gate').classList.add('hidden');
+        $('app').classList.remove('hidden');
+        $('signOut').classList.remove('hidden');
+        refreshDashboard();
+      }
+
+      $('saveToken').onclick = async () => {
+        opsToken = $('tokenInput').value.trim();
+        if (!opsToken) return;
+        try {
+          await api('/metrics');
+          localStorage.setItem(TOKEN_KEY, opsToken);
+          $('gateMsg').textContent = '';
+          unlock();
+        } catch (err) {
+          $('gateMsg').textContent = err.message;
+        }
+      };
+
+      $('signOut').onclick = () => {
+        localStorage.removeItem(TOKEN_KEY);
+        location.reload();
+      };
+
+      document.querySelectorAll('nav button[data-tab]').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll('nav button[data-tab]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          document.querySelectorAll('section').forEach((s) => s.classList.remove('active'));
+          $('tab-' + btn.dataset.tab).classList.add('active');
+          if (btn.dataset.tab === 'leads') loadLeads();
+          if (btn.dataset.tab === 'content') loadContent();
+          if (btn.dataset.tab === 'calendar') loadCalendar();
+          if (btn.dataset.tab === 'law') loadLaw();
+          if (btn.dataset.tab === 'dashboard') refreshDashboard();
+        };
+      });
+
+      async function refreshDashboard() {
+        try {
+          const m = await api('/metrics');
+          const cards = [
+            ['Total leads', m.leads.total],
+            ['New (7 days)', m.leads.last7],
+            ['Hot', m.leads.byLabel.hot || 0],
+            ['Qualified', m.leads.byStage.qualified || 0],
+            ['Won', m.leads.byStage.won || 0],
+            ['Content', m.content.total],
+          ];
+          $('statGrid').innerHTML = cards
+            .map(([k, v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`)
+            .join('');
+          const sources = Object.entries(m.leads.bySource || {}).sort((a, b) => b[1] - a[1]);
+          $('sourceList').textContent = sources.length
+            ? sources.map(([k, v]) => `${String(v).padStart(4)}  ${k}`).join('\n')
+            : 'No leads yet.';
+        } catch (err) {
+          toast(err.message, true);
+        }
+      }
+
+      $('quickScout').onclick = async () => {
+        const btn = $('quickScout');
+        btn.disabled = true;
+        $('quickScoutMsg').textContent = 'Scouting…';
+        try {
+          let input = {};
+          try { input = JSON.parse($('quickInput').value || '{}'); } catch { throw new Error('Input must be valid JSON'); }
+          const out = await api('/scout', {
+            method: 'POST',
+            body: JSON.stringify({ actorId: $('quickActor').value.trim() || undefined, input, limit: 40 }),
+          });
+          $('quickScoutMsg').textContent = `Found ${out.found} · scored ${out.scored} · saved ${out.saved}`;
+          refreshDashboard();
+        } catch (err) {
+          $('quickScoutMsg').textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      };
+
+      async function loadLeads() {
+        try {
+          const params = new URLSearchParams({ limit: '150' });
+          if ($('leadQuery').value.trim()) params.set('q', $('leadQuery').value.trim());
+          if ($('leadStage').value) params.set('stage', $('leadStage').value);
+          if ($('leadLabel').value) params.set('label', $('leadLabel').value);
+          const out = await api('/leads?' + params.toString());
+          if (!out.leads.length) {
+            $('leadTable').textContent = 'No leads match.';
+            return;
+          }
+          $('leadTable').innerHTML =
+            '<table><thead><tr><th>Who</th><th>Intent</th><th>Stage</th><th>Source</th><th>Notes</th><th></th></tr></thead><tbody>' +
+            out.leads
+              .map((l) => {
+                const label = l.intent_label || '';
+                return `<tr>
+                  <td><div><strong>${esc(l.name || l.handle || l.email || '—')}</strong></div>
+                      <div class="muted">${esc(l.email || l.handle || '')}</div>
+                      ${l.profile_url ? `<div><a href="${esc(l.profile_url)}" target="_blank" rel="noreferrer" class="muted">profile</a></div>` : ''}</td>
+                  <td>${label ? `<span class="badge ${esc(label)}">${esc(label)} ${esc(l.intent_score ?? '')}</span>` : '<span class="muted">—</span>'}</td>
+                  <td>
+                    <select data-lead-stage="${esc(l.id)}" style="min-width:120px">
+                      ${['new','contacted','qualified','checkout','won','lost'].map((s) => `<option ${s === l.stage ? 'selected' : ''}>${s}</option>`).join('')}
+                    </select>
+                  </td>
+                  <td class="muted">${esc(l.source || '')}</td>
+                  <td class="muted" style="max-width:320px">${esc((l.notes || '').slice(0, 260))}</td>
+                  <td><button class="btn ghost small" data-score="${esc(l.id)}">Score</button></td>
+                </tr>`;
+              })
+              .join('') +
+            '</tbody></table>';
+
+          document.querySelectorAll('[data-lead-stage]').forEach((select) => {
+            select.onchange = async () => {
+              try {
+                await api('/leads/' + select.dataset.leadStage, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ stage: select.value }),
+                });
+                toast('Stage updated');
+              } catch (err) { toast(err.message, true); }
+            };
+          });
+          document.querySelectorAll('[data-score]').forEach((btn) => {
+            btn.onclick = async () => {
+              btn.disabled = true;
+              try {
+                const out = await api('/leads/' + btn.dataset.score + '/score', { method: 'POST' });
+                toast(out.score ? `Scored ${out.score.score} (${out.score.label})` : 'No score returned');
+                loadLeads();
+              } catch (err) { toast(err.message, true); }
+              finally { btn.disabled = false; }
+            };
+          });
+        } catch (err) {
+          $('leadTable').textContent = err.message;
+        }
+      }
+      $('loadLeads').onclick = loadLeads;
+
+      async function loadContent() {
+        try {
+          const status = $('contentFilter').value;
+          const out = await api('/content' + (status ? '?status=' + encodeURIComponent(status) : ''));
+          if (!out.content.length) {
+            $('contentList').textContent = 'Nothing here yet.';
+            return;
+          }
+          $('contentList').innerHTML = out.content
+            .map((c) => {
+              const blocked = Array.isArray(c.violations) && c.violations.length;
+              return `<div class="list-item">
+                <div class="flex">
+                  <span class="badge ${blocked ? 'bad' : 'cold'}">${esc(c.platform)} · ${esc(c.kind)}</span>
+                  <span class="badge ${c.status === 'published' ? 'ok' : ''}">${esc(c.status)}</span>
+                  <span class="muted">law v${esc(c.instruction_version || 0)}</span>
+                  <span class="muted right">${c.scheduled_for ? new Date(c.scheduled_for).toLocaleString() : 'unscheduled'}</span>
+                </div>
+                <p style="margin:8px 0 4px"><strong>${esc(c.hook || '')}</strong></p>
+                <p class="muted" style="margin:0 0 6px; white-space:pre-wrap">${esc((c.caption || '').slice(0, 420))}</p>
+                ${blocked ? `<p class="badge bad">Blocked: ${esc(c.violations.join('; '))}</p>` : ''}
+                <div class="flex" style="margin-top:6px">
+                  <button class="btn ghost small" data-approve="${esc(c.id)}">Approve</button>
+                  <button class="btn ghost small" data-publish="${esc(c.id)}">Publish / ready</button>
+                  <input type="datetime-local" data-sched="${esc(c.id)}" style="max-width:220px" />
+                  <button class="btn ghost small" data-schedule="${esc(c.id)}">Schedule</button>
+                </div>
+              </div>`;
+            })
+            .join('');
+
+          document.querySelectorAll('[data-approve]').forEach((b) => {
+            b.onclick = async () => {
+              try {
+                await api('/content/' + b.dataset.approve, { method: 'PATCH', body: JSON.stringify({ status: 'approved' }) });
+                toast('Approved'); loadContent();
+              } catch (err) { toast(err.message, true); }
+            };
+          });
+          document.querySelectorAll('[data-publish]').forEach((b) => {
+            b.onclick = async () => {
+              b.disabled = true;
+              try {
+                const out = await api('/content/' + b.dataset.publish + '/publish', { method: 'POST' });
+                toast(out.detail || out.status);
+                loadContent();
+              } catch (err) { toast(err.message, true); }
+              finally { b.disabled = false; }
+            };
+          });
+          document.querySelectorAll('[data-schedule]').forEach((b) => {
+            b.onclick = async () => {
+              const id = b.dataset.schedule;
+              const value = document.querySelector('[data-sched="' + CSS.escape(id) + '"]').value;
+              if (!value) return toast('Pick a date/time first', true);
+              try {
+                await api('/content/' + id, { method: 'PATCH', body: JSON.stringify({ scheduled_for: new Date(value).toISOString(), status: 'scheduled' }) });
+                toast('Scheduled'); loadContent();
+              } catch (err) { toast(err.message, true); }
+            };
+          });
+        } catch (err) {
+          $('contentList').textContent = err.message;
+        }
+      }
+      $('loadContent').onclick = loadContent;
+
+      $('generateContent').onclick = async () => {
+        const btn = $('generateContent');
+        btn.disabled = true;
+        try {
+          const out = await api('/content/generate', {
+            method: 'POST',
+            body: JSON.stringify({
+              platform: $('contentPlatform').value,
+              kind: $('contentKind').value,
+              topic: $('contentTopic').value.trim(),
+            }),
+          });
+          toast(out.blocked ? 'Generated but blocked by law' : 'Draft created');
+          loadContent();
+        } catch (err) { toast(err.message, true); }
+        finally { btn.disabled = false; }
+      };
+
+      async function loadCalendar() {
+        try {
+          const out = await api('/calendar?days=21');
+          if (!out.items.length) { $('calendarList').textContent = 'Nothing scheduled in the next 21 days.'; return; }
+          const groups = {};
+          for (const item of out.items) {
+            const day = new Date(item.scheduled_for).toLocaleDateString();
+            (groups[day] = groups[day] || []).push(item);
+          }
+          $('calendarList').innerHTML = Object.entries(groups)
+            .map(([day, items]) => `<div class="list-item"><strong>${esc(day)}</strong>${items
+              .map((i) => `<div class="muted">${new Date(i.scheduled_for).toLocaleTimeString()} · ${esc(i.platform)} · ${esc(i.status)} · ${esc((i.hook || i.caption || '').slice(0, 120))}</div>`)
+              .join('')}</div>`)
+            .join('');
+        } catch (err) { $('calendarList').textContent = err.message; }
+      }
+      $('loadCalendar').onclick = loadCalendar;
+
+      async function loadLaw() {
+        try {
+          const out = await api('/instructions');
+          $('activeLaw').textContent = out.activeLaw?.text || '—';
+          if (!out.instructions.length) { $('lawList').textContent = 'No instruction sets yet.'; return; }
+          $('lawList').innerHTML = out.instructions
+            .map((i) => `<div class="list-item"><div class="flex">
+              <strong>${esc(i.name)}</strong>
+              <span class="badge">v${esc(i.version)}</span>
+              <span class="badge ${i.active ? 'ok' : 'bad'}">${i.active ? 'active' : 'off'}</span>
+              <span class="muted">${esc(i.scope)} · from ${new Date(i.effective_from).toLocaleString()}${i.effective_to ? ' → ' + new Date(i.effective_to).toLocaleString() : ''}</span>
+              <button class="btn ghost small right" data-toggle-law="${esc(i.id)}" data-active="${i.active}">${i.active ? 'Disable' : 'Enable'}</button>
+            </div>
+            <div class="muted mono" style="margin-top:6px; white-space:pre-wrap">${esc((i.body || '').slice(0, 400))}</div></div>`)
+            .join('');
+          document.querySelectorAll('[data-toggle-law]').forEach((b) => {
+            b.onclick = async () => {
+              try {
+                await api('/instructions/' + b.dataset.toggleLaw, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ active: b.dataset.active !== 'true' }),
+                });
+                loadLaw();
+              } catch (err) { toast(err.message, true); }
+            };
+          });
+        } catch (err) { $('activeLaw').textContent = err.message; }
+      }
+
+      $('saveLaw').onclick = async () => {
+        const body = $('lawBody').value.trim();
+        if (!body) return toast('Write the instructions first', true);
+        const lines = (v) => v.split('\n').map((s) => s.trim()).filter(Boolean);
+        const guardrails = {
+          banned_phrases: lines($('lawBanned').value),
+          required_phrases: lines($('lawRequired').value),
+        };
+        const max = Number($('lawMax').value);
+        if (max > 0) guardrails.max_caption_chars = max;
+        $('saveLaw').disabled = true;
+        try {
+          await api('/instructions', {
+            method: 'POST',
+            body: JSON.stringify({ name: $('lawName').value.trim() || undefined, scope: $('lawScope').value, body, guardrails }),
+          });
+          $('lawBody').value = '';
+          toast('New law version published');
+          loadLaw();
+        } catch (err) { toast(err.message, true); }
+        finally { $('saveLaw').disabled = false; }
+      };
+
+      $('runAgent').onclick = async () => {
+        const btn = $('runAgent');
+        btn.disabled = true;
+        $('agentTrace').textContent = 'Running…';
+        try {
+          const out = await api('/agent/run', {
+            method: 'POST',
+            body: JSON.stringify({ goal: $('agentGoal').value.trim(), maxSteps: Number($('agentSteps').value) || 4 }),
+          });
+          $('agentTrace').textContent = JSON.stringify(out, null, 2);
+        } catch (err) {
+          $('agentTrace').textContent = err.message;
+        } finally { btn.disabled = false; }
+      };
+
+      if (opsToken) {
+        api('/metrics').then(unlock).catch(() => {
+          $('gate').classList.remove('hidden');
+          $('app').classList.add('hidden');
+        });
+      }
+    </script>
+  </body>
+</html>

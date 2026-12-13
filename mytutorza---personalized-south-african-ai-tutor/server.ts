@@ -28,6 +28,7 @@ import { usResearchDomainsFor, buildUsStandardsNotes } from './serverUsStandards
 import { embedTexts, embedOne, voyageConfigured, voyageModel } from './serverEmbeddings';
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import * as webpush from 'web-push';
+import { createMarketingRouter } from './serverMarketing';
 import {
   pickFiles as pickCapsFiles,
   matchSubject as capsMatchSubject,
@@ -6456,6 +6457,9 @@ async function persistProfileBundle(
     nation: safeProfile.nation || null,
     state: safeProfile.state || null,
     subjects: safeProfile.subjects || [],
+    account_role: safeProfile.accountRole || safeProfile.account_role || null,
+    child_name: safeProfile.childName || safeProfile.child_name || null,
+    guardian_email: safeProfile.guardianEmail || safeProfile.guardian_email || null,
   };
 
   if (referralCode) {
@@ -7073,6 +7077,21 @@ app.post('/api/marketing/apify-scout', async (req: Request, res: Response) => {
     return res.status(500).json({ ok: false, error: err?.message || String(err) });
   }
 });
+
+// ---------------------------------------------------------------------
+// MARKETING OPS (additive module — scouting, CRM, Firmament law, content)
+// Mounted after the legacy marketing routes so those keep working unchanged.
+// ---------------------------------------------------------------------
+app.use(
+  '/api/marketing',
+  createMarketingRouter({
+    runAiAgent,
+    getSupabase: getServiceSupabaseClient,
+  }),
+);
+
+// Separate operations console (plain HTML/JS, no build, outside the SPA).
+app.use('/ops', express.static(path.join(process.cwd(), 'ops'), { index: 'index.html', maxAge: 0 }));
 
 // ---------------------------------------------------------------------
 // PUSH NOTIFICATIONS (Web Push — PWA)

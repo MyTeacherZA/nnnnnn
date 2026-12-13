@@ -229,6 +229,12 @@ export interface StudentProfile {
   subscription?: SubscriptionAccess;
   /** True only after the learner finishes the full onboarding wizard. */
   onboardingComplete?: boolean;
+  /** Who created the account: the learner themselves or a parent/guardian. */
+  accountRole?: 'parent' | 'student';
+  /** Learner's first name when a parent/guardian created the account. */
+  childName?: string;
+  /** Parent/guardian email captured when a learner signs up. */
+  guardianEmail?: string;
   createdAt?: string;
 }
 
