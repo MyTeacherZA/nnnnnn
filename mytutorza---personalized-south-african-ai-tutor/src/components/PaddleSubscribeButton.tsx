@@ -9,6 +9,24 @@ declare global {
 
 let paddlePromise: Promise<void> | null = null;
 let paddleInitialized = false;
+let activeEventHandler: ((evt: any) => void) | null = null;
+
+/** Paddle.Initialize() must run exactly once per page load. */
+function initPaddle(clientToken: string, environment: string) {
+  if (paddleInitialized || !window.Paddle) return;
+  if (environment === 'sandbox') window.Paddle.Environment?.set?.('sandbox');
+  window.Paddle.Initialize({
+    token: clientToken,
+    eventCallback: (evt: any) => {
+      try {
+        activeEventHandler?.(evt);
+      } catch {
+        /* ignore handler errors */
+      }
+    },
+  });
+  paddleInitialized = true;
+}
 
 function loadPaddleScript(): Promise<void> {
   if (window.Paddle) return Promise.resolve();
@@ -54,11 +72,7 @@ export const PaddleSubscribeButton: React.FC<Props> = ({
     loadPaddleScript()
       .then(() => {
         if (cancelled || !window.Paddle) return;
-        if (!paddleInitialized) {
-          if (environment === 'sandbox') window.Paddle.Environment?.set?.('sandbox');
-          window.Paddle.Initialize({ token: clientToken });
-          paddleInitialized = true;
-        }
+        initPaddle(clientToken, environment);
         setReady(true);
       })
       .catch(() => {
@@ -103,8 +117,8 @@ export const PaddleSubscribeButton: React.FC<Props> = ({
         }
       };
 
-      window.Paddle.Initialize({ token: clientToken, eventCallback: handler });
-      paddleInitialized = true;
+      activeEventHandler = handler;
+      initPaddle(clientToken, environment);
       window.Paddle.Checkout.open({
         items: [{ priceId, quantity: 1 }],
         customer: email ? { email } : undefined,

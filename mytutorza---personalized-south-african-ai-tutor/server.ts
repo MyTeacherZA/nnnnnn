@@ -27,7 +27,7 @@ import { searchWeb, detectNeedsWeb, webSearchConfigured } from './serverWebSearc
 import { usResearchDomainsFor, buildUsStandardsNotes } from './serverUsStandardsNotes';
 import { embedTexts, embedOne, voyageConfigured, voyageModel } from './serverEmbeddings';
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import {
   pickFiles as pickCapsFiles,
   matchSubject as capsMatchSubject,
@@ -5106,6 +5106,52 @@ function paddleConfigured(): boolean {
   return Boolean(PADDLE_CLIENT_TOKEN && Object.values(PADDLE_PRICES).some((p) => !!p.priceId));
 }
 
+/** Plan A promo runs for 12 monthly payments, then reverts to the standard rate. */
+const PADDLE_PROMO_MONTHS = 12;
+
+/** Promo price id -> standard price id, per currency. */
+const PADDLE_PROMO_TO_STANDARD: Record<string, string> = {
+  ...(PADDLE_PRICES.plan_a_usd.priceId && PADDLE_PRICES.plan_a_standard_usd.priceId
+    ? { [PADDLE_PRICES.plan_a_usd.priceId]: PADDLE_PRICES.plan_a_standard_usd.priceId }
+    : {}),
+  ...(PADDLE_PRICES.plan_a_gbp.priceId && PADDLE_PRICES.plan_a_standard_gbp.priceId
+    ? { [PADDLE_PRICES.plan_a_gbp.priceId]: PADDLE_PRICES.plan_a_standard_gbp.priceId }
+    : {}),
+};
+
+function paddlePromoPriceIds(): string[] {
+  return Object.keys(PADDLE_PROMO_TO_STANDARD);
+}
+
+/**
+ * Moves a Plan A subscription from the holiday promo price to the standard rate.
+ * The change takes effect at the next billing period, so the customer always keeps
+ * the period they already paid for.
+ */
+async function paddleMoveSubscriptionToStandard(
+  subscriptionId: string,
+  reason: string,
+  customData?: Record<string, any>,
+): Promise<boolean> {
+  if (!PADDLE_API_KEY || !subscriptionId) return false;
+  const resp = await paddleApi(`/subscriptions/${encodeURIComponent(subscriptionId)}`);
+  const sub = resp?.data;
+  const promoPriceId = sub?.items?.[0]?.price?.id;
+  const standardPriceId = promoPriceId ? PADDLE_PROMO_TO_STANDARD[promoPriceId] : null;
+  if (!standardPriceId) return false; // already on standard (or Plan B) — nothing to do
+  if (!['active', 'trialing'].includes(String(sub?.status || '').toLowerCase())) return false;
+  await paddleApi(`/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      items: [{ price_id: standardPriceId, quantity: 1 }],
+      proration_billing_mode: 'prorated_next_billing_period',
+      on_payment_failure: 'apply_change',
+      custom_data: { ...(customData || sub?.custom_data || {}), promo_rate_ended: true, promo_rate_end_reason: reason },
+    }),
+  });
+  return true;
+}
+
 function verifyPaddleSignature(rawBody: string, signatureHeader: string): boolean {
   if (!PADDLE_WEBHOOK_SECRET || !signatureHeader || !rawBody) return false;
   try {
@@ -5720,6 +5766,74 @@ app.get('/api/billing/paddle/config', (_req: Request, res: Response) => {
   });
 });
 
+/**
+ * Moves every Plan A subscription that has completed its 12 promotional months
+ * onto the standard rate. Intended to be called by a daily cron:
+ *   curl -X POST https://www.mytutorza.online/api/billing/paddle/reconcile \
+ *        -H "x-cron-secret: $CRON_SECRET"
+ */
+app.post('/api/billing/paddle/reconcile', async (req: Request, res: Response) => {
+  const secret = String(process.env.CRON_SECRET || '').trim();
+  const provided = String(req.headers['x-cron-secret'] || req.query.key || '').trim();
+  if (!secret || provided !== secret) {
+    return res.status(403).json({ success: false, error: 'Forbidden' });
+  }
+  if (!PADDLE_API_KEY) {
+    return res.status(503).json({ success: false, error: 'Paddle API key not configured' });
+  }
+
+  const promoIds = paddlePromoPriceIds();
+  if (!promoIds.length) {
+    return res.json({ success: true, checked: 0, steppedUp: 0, error: 'No promo/standard price pair configured' });
+  }
+
+  const now = Date.now();
+  const steppedUp: string[] = [];
+  const errors: string[] = [];
+  let checked = 0;
+  let after: string | undefined;
+
+  try {
+    for (let page = 0; page < 25; page += 1) {
+      const qs = new URLSearchParams();
+      qs.set('per_page', '200');
+      qs.set('status', 'active');
+      qs.set('price_id', promoIds.join(','));
+      if (after) qs.set('after', after);
+      const json = await paddleApi(`/subscriptions?${qs.toString()}`);
+      const subs = Array.isArray(json?.data) ? json.data : [];
+      for (const sub of subs) {
+        checked += 1;
+        const startedRaw = sub?.started_at || sub?.first_billed_at || sub?.created_at;
+        const started = startedRaw ? new Date(startedRaw).getTime() : NaN;
+        if (!Number.isFinite(started)) continue;
+        const cutoff = new Date(started);
+        cutoff.setMonth(cutoff.getMonth() + PADDLE_PROMO_MONTHS);
+        if (now < cutoff.getTime()) continue; // still inside the promo window
+        try {
+          const moved = await paddleMoveSubscriptionToStandard(
+            String(sub.id),
+            'promo_12_months_elapsed',
+            sub?.custom_data,
+          );
+          if (moved) steppedUp.push(String(sub.id));
+        } catch (e: any) {
+          errors.push(`${sub.id}: ${e?.message || e}`);
+        }
+      }
+      const pagination = json?.meta?.pagination || {};
+      if (!pagination.has_more || !pagination.next) break;
+      const match = String(pagination.next).match(/[?&]after=([^&]+)/);
+      after = match ? decodeURIComponent(match[1]) : undefined;
+      if (!after) break;
+    }
+  } catch (e: any) {
+    return res.status(500).json({ success: false, error: e?.message || String(e), steppedUp, errors });
+  }
+
+  return res.json({ success: true, checked, steppedUp: steppedUp.length, subscriptions: steppedUp, errors });
+});
+
 app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
   const { transactionId, email: rawEmail } = req.body || {};
   const email = String(rawEmail || '').trim().toLowerCase();
@@ -5823,6 +5937,7 @@ app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
   const priceId = data?.items?.[0]?.price?.id || data?.details?.line_items?.[0]?.price_id || null;
 
   const supa = getServiceSupabaseClient();
+  let priorStatus: string | null = null;
   if (supa && subscriptionId) {
     try {
       const { data: prior } = await supa
@@ -5830,7 +5945,8 @@ app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
         .select('status')
         .eq('provider_subscription_id', subscriptionId)
         .maybeSingle();
-      const wasActive = String(prior?.status || '').toLowerCase() === 'active';
+      priorStatus = prior?.status ? String(prior.status).toLowerCase() : null;
+      const wasActive = priorStatus === 'active';
 
       await supa.from('subscriptions').upsert(
         {
@@ -5853,6 +5969,24 @@ app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
       }
     } catch (e: any) {
       console.error('Paddle webhook DB upsert failed:', e?.message || e);
+    }
+  }
+
+  // "Missed month => standard rate": once a Plan A subscription recovers from
+  // past_due/paused it no longer qualifies for the promo price, so move it to
+  // the standard rate from the next billing period. Paddle blocks price changes
+  // while a subscription is past_due, which is why this runs on recovery.
+  if (
+    subscriptionId &&
+    mappedStatus === 'active' &&
+    (priorStatus === 'past_due' || priorStatus === 'paused') &&
+    priceId &&
+    PADDLE_PROMO_TO_STANDARD[priceId]
+  ) {
+    try {
+      await paddleMoveSubscriptionToStandard(subscriptionId, `recovered_from_${priorStatus}`, custom);
+    } catch (e: any) {
+      console.error('Paddle promo step-up after recovery failed:', e?.message || e);
     }
   }
 
