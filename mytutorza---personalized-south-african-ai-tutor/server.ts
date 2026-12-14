@@ -5089,12 +5089,12 @@ const PADDLE_API_KEY = process.env.PADDLE_API_KEY || '';
 const PADDLE_WEBHOOK_SECRET = process.env.PADDLE_WEBHOOK_SECRET || '';
 
 const PADDLE_PRICES: Record<string, { priceId: string; label: string; price: string; currency: string; cycle: string; note?: string }> = {
-  // Plan A — Holiday Fever (promo): $19.99/mo for 12 months, then $29.99/mo. Missed month => defaults to $29.99.
-  plan_a_usd: { priceId: process.env.PADDLE_PRICE_PLAN_A_USD || process.env.PADDLE_PRICE_MONTHLY_USD || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'USD', cycle: 'monthly', note: 'First 12 months at $19.99/mo, then $29.99/mo. If any month is skipped or missed, the rate defaults to $29.99/mo.' },
-  plan_a_gbp: { priceId: process.env.PADDLE_PRICE_PLAN_A_GBP || process.env.PADDLE_PRICE_MONTHLY_GBP || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'GBP', cycle: 'monthly', note: 'First 12 months at £19.99/mo, then £29.99/mo. If any month is skipped or missed, the rate defaults to £29.99/mo.' },
+  // Plan A — Holiday Fever (promo): $19.99/mo for the first 40 days, then $29.99/mo. Missed month => defaults to $29.99.
+  plan_a_usd: { priceId: process.env.PADDLE_PRICE_PLAN_A_USD || process.env.PADDLE_PRICE_MONTHLY_USD || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'USD', cycle: 'monthly', note: 'First 40 days at $19.99/mo, then $29.99/mo. If any month is skipped or missed, the rate defaults to $29.99/mo. Promo may be used once per account.' },
+  plan_a_gbp: { priceId: process.env.PADDLE_PRICE_PLAN_A_GBP || process.env.PADDLE_PRICE_MONTHLY_GBP || '', label: 'Plan A � Holiday Fever', price: '19.99', currency: 'GBP', cycle: 'monthly', note: 'First 40 days at �19.99/mo, then �29.99/mo. If any month is skipped or missed, the rate defaults to �29.99/mo. Promo may be used once per account.' },
   // Plan A revert/standard rate after missed payment
-  plan_a_standard_usd: { priceId: process.env.PADDLE_PRICE_STANDARD_USD || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'USD', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
-  plan_a_standard_gbp: { priceId: process.env.PADDLE_PRICE_STANDARD_GBP || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'GBP', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
+  plan_a_standard_usd: { priceId: process.env.PADDLE_PRICE_STANDARD_USD || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'USD', cycle: 'monthly', note: 'Default rate after the 40-day promo window or if a promotional payment is skipped/missed.' },
+  plan_a_standard_gbp: { priceId: process.env.PADDLE_PRICE_STANDARD_GBP || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'GBP', cycle: 'monthly', note: 'Default rate after the 40-day promo window or if a promotional payment is skipped/missed.' },
   // Plan B — Holiday Special: $23.99/mo month-to-month
   plan_b_usd: { priceId: process.env.PADDLE_PRICE_PLAN_B_USD || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'USD', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
   plan_b_gbp: { priceId: process.env.PADDLE_PRICE_PLAN_B_GBP || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'GBP', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
@@ -5107,8 +5107,8 @@ function paddleConfigured(): boolean {
   return Boolean(PADDLE_CLIENT_TOKEN && Object.values(PADDLE_PRICES).some((p) => !!p.priceId));
 }
 
-/** Plan A promo runs for 12 monthly payments, then reverts to the standard rate. */
-const PADDLE_PROMO_MONTHS = 12;
+/** Plan A promo runs for 40 days, then reverts to the standard rate. */
+const PADDLE_PROMO_DAYS = 40;
 
 /** Promo price id -> standard price id, per currency. */
 const PADDLE_PROMO_TO_STANDARD: Record<string, string> = {
@@ -5122,6 +5122,39 @@ const PADDLE_PROMO_TO_STANDARD: Record<string, string> = {
 
 function paddlePromoPriceIds(): string[] {
   return Object.keys(PADDLE_PROMO_TO_STANDARD);
+}
+
+function isPaddlePromoPrice(priceId: string | null | undefined): boolean {
+  const id = String(priceId || '').trim();
+  return Boolean(id) && paddlePromoPriceIds().includes(id);
+}
+
+async function profileHasUsedPromo(client: any, profile: any): Promise<boolean> {
+  if (!client || !profile?.id) return false;
+  try {
+    const { data, error } = await client
+      .from('student_profiles')
+      .select('promo_used_at')
+      .eq('id', profile.id)
+      .maybeSingle();
+    if (error) return false; // column may not exist yet; don't block billing
+    return Boolean(data?.promo_used_at);
+  } catch {
+    return false;
+  }
+}
+
+async function markPromoUsed(client: any, profileId: string | null | undefined, priceId: string | null | undefined): Promise<void> {
+  if (!client || !profileId || !isPaddlePromoPrice(priceId)) return;
+  try {
+    await client
+      .from('student_profiles')
+      .update({ promo_used_at: new Date().toISOString(), promo_plan: String(priceId) })
+      .eq('id', profileId)
+      .is('promo_used_at', null);
+  } catch (e: any) {
+    console.warn('promo_used_at update skipped:', e?.message || e);
+  }
 }
 
 /**
@@ -5219,10 +5252,10 @@ const PAYPAL_PLANS: Record<string, { planId: string; label: string; price: strin
   weekly_gbp: { planId: process.env.PAYPAL_PLAN_WEEKLY_GBP || '', label: '7 days', price: '2.50', currency: 'GBP', cycle: 'weekly' },
   monthly_gbp: { planId: process.env.PAYPAL_PLAN_MONTHLY_GBP || '', label: '1 month', price: '19.99', currency: 'GBP', cycle: 'monthly' },
   // Plan A — Holiday Fever promo (maps to existing monthly plan IDs as fallback)
-  plan_a_usd: { planId: process.env.PAYPAL_PLAN_A_USD || process.env.PAYPAL_PLAN_MONTHLY_USD || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'USD', cycle: 'monthly', note: 'First 12 months at $19.99/mo, then $29.99/mo. If any month is skipped or missed, the rate defaults to $29.99/mo.' },
+  plan_a_usd: { planId: process.env.PAYPAL_PLAN_A_USD || process.env.PAYPAL_PLAN_MONTHLY_USD || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'USD', cycle: 'monthly', note: 'First 40 days at $19.99/mo, then $29.99/mo. If any month is skipped or missed, the rate defaults to $29.99/mo. Promo may be used once per account.' },
   plan_a_gbp: { planId: process.env.PAYPAL_PLAN_A_GBP || process.env.PAYPAL_PLAN_MONTHLY_GBP || '', label: 'Plan A — Holiday Fever', price: '19.99', currency: 'GBP', cycle: 'monthly', note: 'First 12 months at £19.99/mo, then £29.99/mo. If any month is skipped or missed, the rate defaults to £29.99/mo.' },
-  plan_a_standard_usd: { planId: process.env.PAYPAL_PLAN_STANDARD_USD || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'USD', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
-  plan_a_standard_gbp: { planId: process.env.PAYPAL_PLAN_STANDARD_GBP || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'GBP', cycle: 'monthly', note: 'Default rate if a promotional month is skipped/missed.' },
+  plan_a_standard_usd: { planId: process.env.PAYPAL_PLAN_STANDARD_USD || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'USD', cycle: 'monthly', note: 'Default rate after the 40-day promo window or if a promotional payment is skipped/missed.' },
+  plan_a_standard_gbp: { planId: process.env.PAYPAL_PLAN_STANDARD_GBP || '', label: 'Plan A — Standard rate', price: '29.99', currency: 'GBP', cycle: 'monthly', note: 'Default rate after the 40-day promo window or if a promotional payment is skipped/missed.' },
   // Plan B — Holiday Special
   plan_b_usd: { planId: process.env.PAYPAL_PLAN_B_USD || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'USD', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
   plan_b_gbp: { planId: process.env.PAYPAL_PLAN_B_GBP || '', label: 'Plan B — Holiday Special', price: '23.99', currency: 'GBP', cycle: 'monthly', note: 'Month-to-month. Cancel or renew manually anytime.' },
@@ -5808,13 +5841,12 @@ app.post('/api/billing/paddle/reconcile', async (req: Request, res: Response) =>
         const startedRaw = sub?.started_at || sub?.first_billed_at || sub?.created_at;
         const started = startedRaw ? new Date(startedRaw).getTime() : NaN;
         if (!Number.isFinite(started)) continue;
-        const cutoff = new Date(started);
-        cutoff.setMonth(cutoff.getMonth() + PADDLE_PROMO_MONTHS);
+        const cutoff = new Date(started + PADDLE_PROMO_DAYS * 86_400_000);
         if (now < cutoff.getTime()) continue; // still inside the promo window
         try {
           const moved = await paddleMoveSubscriptionToStandard(
             String(sub.id),
-            'promo_12_months_elapsed',
+            'promo_40_days_elapsed',
             sub?.custom_data,
           );
           if (moved) steppedUp.push(String(sub.id));
@@ -5873,6 +5905,16 @@ app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
       const wasActive = String(prior?.status || '').toLowerCase() === 'active';
       const mappedStatus = status === 'completed' || status === 'paid' || status === 'active' ? 'active' : status || 'pending';
 
+      // Promo guard: Plan A $19.99 may be used once per account. Lapsed/canceled
+      // subscribers must not be able to re-take the promo price.
+      if (isPaddlePromoPrice(priceId) && profile && (await profileHasUsedPromo(client, profile))) {
+        return res.status(409).json({
+          success: false,
+          error: 'This promotional price has already been used on this account. Please choose the standard plan.',
+          promoUsed: true,
+        });
+      }
+
       await client.from('subscriptions').upsert(
         {
           user_id: profile?.id || custom?.userId || null,
@@ -5888,6 +5930,9 @@ app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
 
       if (profile?.id) {
         await client.from('student_profiles').update({ subscription_status: mappedStatus }).eq('id', profile.id);
+        if (mappedStatus === 'active') {
+          await markPromoUsed(client, profile.id, priceId);
+        }
       }
 
       if ((profile?.id || custom?.userId) && mappedStatus === 'active' && !wasActive) {
