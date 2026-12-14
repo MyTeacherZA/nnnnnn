@@ -40,13 +40,21 @@ const BASE_LAW = [
 // helpers
 // ---------------------------------------------------------------------------
 
+function cleanToken(value: any): string {
+  // Trim and strip accidental wrapping quotes from copy/paste.
+  return String(value || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 function isOpsAuthorized(req: Request): boolean {
-  const token = env('OPS_TOKEN');
+  const token = cleanToken(env('OPS_TOKEN'));
   if (!token) return false;
-  const header = String(req.headers['x-ops-token'] || '');
+  const header = cleanToken(req.headers['x-ops-token']);
   const auth = String(req.headers.authorization || '');
-  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
-  const query = String((req.query as any)?.token || '');
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? cleanToken(auth.slice(7)) : '';
+  const query = cleanToken((req.query as any)?.token);
   return [header, bearer, query].some((v) => v && v === token);
 }
 
@@ -1007,6 +1015,54 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
 
     return { done: true };
   }
+
+  // ----------------------------------------------------------- publish-due (cron)
+  // Call this on a schedule (Render cron) with header x-cron-secret = CRON_SECRET.
+  // It publishes any scheduled/approved content whose time has arrived and has no
+  // Firmament violations. Safe to call repeatedly.
+  router.post('/publish-due', async (req: Request, res: Response) => {
+    try {
+      const secret = cleanToken(env('CRON_SECRET'));
+      const provided = cleanToken(req.headers['x-cron-secret'] || (req.query as any)?.secret);
+      if (!secret || provided !== secret) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+
+      const { data: due, error } = await database
+        .from('marketing_content')
+        .select('*')
+        .in('status', ['scheduled', 'approved', 'ready'])
+        .lte('scheduled_for', nowIso())
+        .order('scheduled_for', { ascending: true })
+        .limit(20);
+      if (error) throw new Error(error.message);
+
+      const results: any[] = [];
+      for (const row of due || []) {
+        if (Array.isArray(row.violations) && row.violations.length) {
+          results.push({ id: row.id, status: 'blocked', detail: 'Firmament violations' });
+          continue;
+        }
+        const result = await publishContent(row);
+        await database
+          .from('marketing_content')
+          .update({
+            status: result.status,
+            external_id: result.external_id || null,
+            external_url: result.external_url || null,
+            published_at: result.status === 'published' ? nowIso() : null,
+            updated_at: nowIso(),
+          })
+          .eq('id', row.id);
+        results.push({ id: row.id, platform: row.platform, ...result });
+      }
+
+      return res.json({ ok: true, checked: (due || []).length, results });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
 
   router.post('/agent/run', requireOps, async (req: Request, res: Response) => {
     try {
