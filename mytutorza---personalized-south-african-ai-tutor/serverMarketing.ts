@@ -450,6 +450,21 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
     return hits.length <= 12;
   }
 
+  // ---------------------------------------------------------------- ops check
+  // Safe diagnostic: tells you whether OPS_TOKEN is configured (no secret leak).
+  router.get('/ops-check', async (_req: Request, res: Response) => {
+    const token = cleanToken(env('OPS_TOKEN'));
+    return res.json({
+      ok: true,
+      opsConfigured: Boolean(token),
+      tokenLength: token ? token.length : 0,
+      tokenPrefix: token ? `${token.slice(0, 4)}...` : null,
+      hint: token
+        ? 'OPS_TOKEN is set on this server. Paste the exact same value in /ops (no quotes, no spaces).'
+        : 'OPS_TOKEN is NOT set on this server. Add it in Render Environment and redeploy.',
+    });
+  });
+
   // ---------------------------------------------------------------- capture
   // Public: this is what landing pages / ads call.
   router.post('/leads/capture', async (req: Request, res: Response) => {

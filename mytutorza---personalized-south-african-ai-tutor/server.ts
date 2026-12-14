@@ -7124,6 +7124,98 @@ app.post('/api/marketing/apify-scout', async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------
+// ADMIN: ingest US state reference installments into state_reference (RAG)
+// Protected by CRON_SECRET. Runs on the server (Render) so no local RAM/VOYAGE needed.
+// ---------------------------------------------------------------------
+app.post('/api/admin/ingest-state-reference', async (req: Request, res: Response) => {
+  const secret = String(process.env.CRON_SECRET || '').trim();
+  const provided = String(req.headers['x-cron-secret'] || req.query.secret || '').trim();
+  if (!secret || provided !== secret) return res.status(401).json({ error: 'Unauthorized' });
+
+  const dir = path.resolve(process.cwd(), 'us_installments');
+  if (!fs.existsSync(dir)) return res.status(400).json({ error: `Folder not found: ${dir}` });
+  if (!process.env.VOYAGE_API_KEY) {
+    return res.status(400).json({ error: 'VOYAGE_API_KEY is not configured on this server.' });
+  }
+  const client = getServiceSupabaseClient();
+  if (!client) return res.status(503).json({ error: 'Supabase service client not configured' });
+
+  const { embedTexts } = await import('./serverEmbeddings');
+
+  function chunkMarkdown(text: string, maxChars = 1400): string[] {
+    const sections = String(text || '').split(/\n(?=#{1,4}\s)/);
+    const out: string[] = [];
+    for (const section of sections) {
+      const clean = section.trim();
+      if (!clean) continue;
+      if (clean.length <= maxChars) { out.push(clean); continue; }
+      const paras = clean.split(/\n\s*\n/);
+      let acc = '';
+      for (const p of paras) {
+        if (acc && acc.length + p.length > maxChars) { out.push(acc.trim()); acc = p; }
+        else acc = acc ? `${acc}\n\n${p}` : p;
+      }
+      if (acc.trim()) out.push(acc.trim());
+    }
+    return out.filter((c) => c.length > 40);
+  }
+  function inferSubject(text: string): string {
+    const l = text.toLowerCase();
+    if (l.includes('mathematics') || l.includes('algebra') || l.includes('geometry')) return 'math';
+    if (l.includes('science') || l.includes('ngss')) return 'science';
+    if (l.includes('social studies') || l.includes('civics') || l.includes('history')) return 'social studies';
+    if (l.includes('english') || l.includes('language arts') || l.includes('literacy')) return 'english';
+    return 'general';
+  }
+  function inferBand(text: string): string {
+    const l = text.toLowerCase();
+    if (l.includes('high school') || l.includes('grades 9')) return '9-12';
+    if (l.includes('middle school') || l.includes('grades 6')) return '6-8';
+    if (l.includes('elementary') || l.includes('grades k')) return 'K-5';
+    return 'K-12';
+  }
+
+  try {
+    const tableCheck = await client.from('state_reference').select('id').limit(1);
+    if (tableCheck.error) {
+      return res.status(400).json({ error: `state_reference not ready: ${tableCheck.error.message}. Run supabase/state_reference.sql first.` });
+    }
+
+    const files = fs.readdirSync(dir).filter((f) => /\.md$/i.test(f) && !/^readme\.md$/i.test(f)).sort();
+    const results: any[] = [];
+    for (const file of files) {
+      const state = path.basename(file, path.extname(file)).replace(/[-_]/g, ' ').trim();
+      const text = fs.readFileSync(path.join(dir, file), 'utf8');
+      const chunks = chunkMarkdown(text);
+      if (!chunks.length) { results.push({ state, file, status: 'skipped', reason: 'no chunks' }); continue; }
+
+      const embeddings = await embedTexts(chunks);
+      if (!embeddings) { results.push({ state, file, status: 'failed', reason: 'embeddings failed' }); continue; }
+
+      const { error: delError } = await client.from('state_reference').delete().eq('state', state);
+      if (delError) results.push({ state, file, warning: `delete: ${delError.message}` });
+
+      const rows = chunks.map((content, i) => ({
+        state,
+        subject: inferSubject(content),
+        grade_band: inferBand(content),
+        title: `${state} installment ${i + 1}`,
+        content,
+        embedding: embeddings[i] || null,
+      }));
+      const { error: insError } = await client.from('state_reference').insert(rows);
+      if (insError) results.push({ state, file, status: 'failed', reason: insError.message });
+      else results.push({ state, file, status: 'ok', chunks: rows.length });
+    }
+
+    const ok = results.filter((r) => r.status === 'ok').length;
+    return res.json({ ok: true, files: files.length, ingested: ok, results });
+  } catch (e: any) {
+    return res.status(500).json({ ok: false, error: e?.message || String(e) });
+  }
+});
+
+// ---------------------------------------------------------------------
 // MARKETING OPS (additive module — scouting, CRM, Firmament law, content)
 // Mounted after the legacy marketing routes so those keep working unchanged.
 // ---------------------------------------------------------------------
