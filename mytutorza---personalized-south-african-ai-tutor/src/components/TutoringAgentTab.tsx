@@ -742,7 +742,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             <button
               onClick={() => setTeachMode((v) => !v)}
               className={`px-2 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 ${teachMode ? 'bg-amber-500 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'}`}
-              title="Teach mode - direct, Firmament-tailored lesson for this session topic"
+              title="Teach mode - a direct, personalised lesson for this session topic"
             >
               <GraduationCap className="w-3.5 h-3.5" />
               Teach
@@ -1013,7 +1013,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                   <span className="w-2 h-2 rounded-full bg-sky-400 animate-bounce [animation-delay:0.2s]" />
                   <span className="w-2 h-2 rounded-full bg-sky-400 animate-bounce [animation-delay:0.4s]" />
                 </div>
-                <span>Applying Firmament Guided Discovery Scaffolding...</span>
+                <span>Personalising your lesson…</span>
               </div>
             </div>
           )}
