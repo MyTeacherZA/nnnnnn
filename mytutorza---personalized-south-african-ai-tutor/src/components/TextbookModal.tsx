@@ -173,7 +173,7 @@ export const TextbookModal: React.FC = () => {
               className="w-full btn-accent py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer mt-4"
             >
               <Save className="w-4 h-4" />
-              <span>Save & Align AI Engine</span>
+              <span>Save & use in my sessions</span>
             </button>
           </form>
         )}

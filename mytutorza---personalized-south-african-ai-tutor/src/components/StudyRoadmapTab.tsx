@@ -170,7 +170,7 @@ export const StudyRoadmapTab: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider btn-accent text-white flex items-center gap-1.5">
                 <Compass className="w-3.5 h-3.5" />
-                The Firmament Engine
+                Personalised for you
               </span>
               <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                 isLight ? 'bg-slate-100 text-slate-700 border-slate-300' : isSilver ? 'bg-slate-200 text-slate-800 border-slate-300' : 'bg-slate-800 text-slate-300 border-slate-700'
@@ -196,7 +196,7 @@ export const StudyRoadmapTab: React.FC = () => {
               </strong>{' '}
               profile,{' '}
               <strong className={isLight || isSilver ? 'text-slate-900' : 'text-white'}>
-                {student?.firmament?.mercury?.element || 'Air'} Engine
+                {student?.firmament?.mercury?.element || 'Air'} pace
               </strong>{' '}
               pacing cadence and official curriculum scope for the semester chapter or topic you choose.
             </p>
@@ -328,7 +328,7 @@ export const StudyRoadmapTab: React.FC = () => {
                 {roadmap.firmamentSummary.lifePathNumber}
               </div>
               <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Cognitive Profile Archetype</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Your learning style</p>
                 <h2 className={`text-sm font-black ${isLight || isSilver ? 'text-slate-900' : 'text-white'}`}>
                   {roadmap.firmamentSummary.profile}
                 </h2>
@@ -352,9 +352,9 @@ export const StudyRoadmapTab: React.FC = () => {
                 <Flame className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Processing Engine Rhythm</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Your pace</p>
                 <h2 className={`text-sm font-black ${isLight || isSilver ? 'text-slate-900' : 'text-white'}`}>
-                  {roadmap.firmamentSummary.mercuryElement} Engine
+                  {roadmap.firmamentSummary.mercuryElement} pace
                 </h2>
               </div>
             </div>
@@ -363,7 +363,7 @@ export const StudyRoadmapTab: React.FC = () => {
             </p>
           </div>
 
-          {/* Cognitive Modality */}
+          {/* How you learn best */}
           <div className={`p-4 rounded-xl border relative overflow-hidden ${
             isLight
               ? 'bg-slate-50 border-slate-200'
@@ -376,9 +376,9 @@ export const StudyRoadmapTab: React.FC = () => {
                 <Brain className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Cognitive Modality</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">How you learn best</p>
                 <h2 className={`text-sm font-black ${isLight || isSilver ? 'text-slate-900' : 'text-white'}`}>
-                  {roadmap.firmamentSummary.primaryModality} Vector
+                  {roadmap.firmamentSummary.primaryModality}
                 </h2>
               </div>
             </div>
@@ -434,7 +434,7 @@ export const StudyRoadmapTab: React.FC = () => {
         }`}>
           <div className="flex items-center gap-2 mb-2 font-bold text-xs uppercase tracking-wider text-sky-600 dark:text-sky-400">
             <Sparkles className="w-4 h-4" />
-            <span>Firmament Master Guidance For This {planLength}-Week Block</span>
+            <span>Your guidance for this {planLength}-Week Block</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
             {roadmap.keyAdvice.map((advice, i) => (
@@ -451,9 +451,9 @@ export const StudyRoadmapTab: React.FC = () => {
       {loading && !roadmap && (
         <div className="metallic-card rounded-2xl p-12 text-center border border-slate-700/60 shadow-xl space-y-4">
           <RotateCw className="w-10 h-10 animate-spin mx-auto text-sky-500" />
-          <h2 className="text-lg font-bold">Synthesizing Firmament Study Roadmap...</h2>
+          <h2 className="text-lg font-bold">Building your personal study roadmap...</h2>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Calibrating your curriculum sequences, examiner traps, and your psychological learning rhythm for {activeSubject?.name}.
+            Shaping your topics, practice and pace around you and your curriculum for {activeSubject?.name}.
           </p>
         </div>
       )}
@@ -583,7 +583,7 @@ export const StudyRoadmapTab: React.FC = () => {
                     <div className="space-y-3">
                       <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                         <CheckSquare className="w-3.5 h-3.5 text-sky-400" />
-                        <span>Structured Weekly Milestones & Cognitive Execution:</span>
+                        <span>Your weekly milestones:</span>
                       </h4>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -649,7 +649,7 @@ export const StudyRoadmapTab: React.FC = () => {
                                     ? 'bg-slate-200 border-slate-300 text-slate-800'
                                     : 'bg-slate-950/80 border-slate-800 text-slate-300'
                                 }`}>
-                                  <strong className="text-sky-500">Firmament Strategy:</strong> {task.cognitiveTip}
+                                  <strong className="text-sky-500">Personalised tip:</strong> {task.cognitiveTip}
                                 </div>
                               </div>
                             </div>

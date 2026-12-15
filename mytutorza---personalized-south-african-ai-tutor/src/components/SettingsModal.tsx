@@ -127,7 +127,7 @@ export const SettingsModal: React.FC = () => {
         {activeSettingsTab === 'subjects' && (
           <div className="flex-1 overflow-y-auto space-y-4 pr-1">
             <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800 text-xs text-slate-300">
-              💡 <strong>{copy.settingsRuleHeading}</strong> Entering your previous term average allows the Firmament AI to diagnose gaps and calibrate whether to provide <strong>Remedial Scaffolding</strong> (fundamentals first) or <strong>Advancement Scaffolding</strong> (challenge problems).
+              💡 <strong>{copy.settingsRuleHeading}</strong> Entering your previous term average helps us pitch your practice at the right level — rebuilding fundamentals first where needed, or stretching you further. Options: <strong>fundamentals-first support</strong> (fundamentals first) or <strong>a bigger stretch</strong> (challenge problems).
             </div>
 
             {/* List of current subjects */}

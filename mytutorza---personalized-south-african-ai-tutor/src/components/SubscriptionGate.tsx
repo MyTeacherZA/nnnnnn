@@ -42,7 +42,7 @@ export const SubscriptionGate: React.FC<{ children: React.ReactNode; agent?: str
         <p className="text-sm text-slate-400 mt-3 max-w-xl mx-auto leading-relaxed">
           {examLockedDuringTrial
             ? 'Your trial includes Tutoring and Study. Subscribe to generate full timed exam papers, memos and term tests.'
-            : 'A MyTutorZA subscription unlocks the Tutoring, Study, Roadmap and Exam agents. Your learner profile, Firmament cognitive vector, subjects and progress are all saved — they will be waiting the moment you subscribe.'}
+            : 'A MyTutorZA subscription unlocks the Tutoring, Study, Roadmap and Exam agents. Your learner profile, subjects and progress are all saved — they will be waiting the moment you subscribe.'}
         </p>
 
         <div className="mt-5 inline-flex items-center gap-2 text-xs font-bold px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700 text-slate-300">

@@ -524,22 +524,22 @@ export const OnboardingModal: React.FC = () => {
             <div className="w-14 h-14 rounded-2xl btn-accent flex items-center justify-center mx-auto mb-3 shadow-lg">
               <Brain className="w-7 h-7 text-white" />
             </div>
-            <h2 className="text-2xl font-black text-white">Your Firmament Profile</h2>
+            <h2 className="text-2xl font-black text-white">Your Learning Profile</h2>
             <p className="text-xs text-slate-400 mt-1">
               {student?.fullName} · {student?.grade} · {student?.state} ({student?.country === 'US' ? 'United States' : student?.country === 'UK' ? 'United Kingdom' : 'South Africa'})
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Archetype</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Your learning style</span>
               <p className="text-sm font-extrabold text-white">{student?.firmament?.lifePath.profile}</p>
             </div>
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Modality</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">How you learn best</span>
               <p className="text-sm font-extrabold text-white">{student?.firmament?.cognitiveVector.primaryModality}</p>
             </div>
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Processing Speed</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Your pace</span>
               <p className="text-sm font-extrabold text-white">{student?.firmament?.processingSpeed}</p>
             </div>
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
@@ -570,7 +570,7 @@ export const OnboardingModal: React.FC = () => {
               {step === 'handoff' && 'Hand over to your learner'}
               {step === 'details' && (accountRole === 'parent' ? 'Step 2 of 4 · About your child' : 'Step 2 of 4 · About you')}
               {step === 'subjects' && 'Step 3 of 4 · Your subjects'}
-              {step === 'quiz' && 'Step 4 of 4 · Firmament diagnostic'}
+              {step === 'quiz' && 'Step 4 of 4 · About your learning style'}
               {step === 'result' && 'You are all set'}
             </span>
           </div>
@@ -759,7 +759,7 @@ export const OnboardingModal: React.FC = () => {
               <p className="text-xs text-slate-400 mt-1">
                 {accountRole === 'parent'
                   ? 'Your email keeps the account secure. Your child finishes the learner questions next.'
-                  : 'Personalized tutoring grounded in your local curriculum, your grade and your Firmament profile.'}
+                  : 'Personalized tutoring grounded in your local curriculum, your grade and how you learn best.'}
               </p>
             </div>
 
@@ -1172,7 +1172,7 @@ export const OnboardingModal: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Brain className="w-5 h-5 text-sky-400" />
                   <span className="text-xs font-black uppercase tracking-wider text-slate-300">
-                    The Firmament Diagnostic
+                    How do you learn best?
                   </span>
                 </div>
                 <span className="text-xs font-bold text-slate-400">
@@ -1249,7 +1249,7 @@ export const OnboardingModal: React.FC = () => {
               <div className="w-16 h-16 rounded-3xl btn-accent flex items-center justify-center mx-auto mb-3 shadow-xl">
                 <Sparkles className="w-8 h-8 text-white" />
               </div>
-              <h2 className="text-2xl font-black text-white">Firmament calibrated!</h2>
+              <h2 className="text-2xl font-black text-white">You are all set!</h2>
               <p className="text-xs text-slate-400 mt-1">
                 {fullName || account?.fullName} · {grade} · {country === 'UK' ? `${nation} · ` : ''}{region} · {selectedSubjects.length || student?.subjects.length || 0} subjects
               </p>
@@ -1257,7 +1257,7 @@ export const OnboardingModal: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Learner Type</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Your learning style</span>
                 <p className="text-sm font-extrabold text-white">{calculatedResult.lifePath?.profile}</p>
               </div>
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
@@ -1265,7 +1265,7 @@ export const OnboardingModal: React.FC = () => {
                 <p className="text-sm font-extrabold text-amber-300">{calculatedResult.mercury?.element}</p>
               </div>
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Learning Modality</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">How you learn best</span>
                 <p className="text-sm font-extrabold text-cyan-300">
                   {calculatedResult.cognitiveVector?.primaryModality}
                 </p>

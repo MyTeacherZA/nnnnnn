@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   CreditCard,
@@ -266,7 +266,7 @@ export const SubscriptionModal: React.FC<{ open: boolean; onClose: () => void }>
             'Study agent â€” notes, summaries and flashcards',
             'Personalised Study Roadmap',
             'Exam agent â€” full simulated papers',
-            'Bound to your Firmament cognitive profile',
+            'Shaped around how you learn',
             'US, UK and CAPS curriculum support',
           ].map((item) => (
             <li key={item} className="flex items-start gap-2">

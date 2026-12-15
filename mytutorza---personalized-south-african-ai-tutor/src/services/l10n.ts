@@ -87,7 +87,7 @@ const ZA: RegionalCopy = {
   examinerTrapsHeading: 'DBE Examiner Traps & Misconceptions To Avoid',
   examinerTrapsShort: 'DBE Examiner Traps',
   footerLine1: 'Calibrated for the South African Department of Basic Education (CAPS) Grades 4–12',
-  footerLine2: 'Powered by The Firmament Psychological Engine • The languages of South Africa Supported',
+  footerLine2: 'Personalised tutoring, made for you • The languages of South Africa Supported',
   studyTabATP: 'ATP Syllabus, Spark Notes & Flashcards',
   formulaSheetTitle: 'NSC Mathematics & Mathematical Literacy Formula Vault',
   formulaSheetDesc:
@@ -129,7 +129,7 @@ const ENGLAND: RegionalCopy = {
   examinerTrapsHeading: 'Examiner Traps & Misconceptions To Avoid',
   examinerTrapsShort: 'Examiner Traps',
   footerLine1: 'Aligned to the English National Curriculum (EYFS → KS4 → GCSE → A-Level)',
-  footerLine2: 'Powered by The Firmament Psychological Engine • Official UK exam boards (AQA · Edexcel · OCR · WJEC · CCEA)',
+  footerLine2: 'Personalised tutoring, made for you • Official UK exam boards (AQA · Edexcel · OCR · WJEC · CCEA)',
   studyTabATP: 'National Curriculum syllabus, Spark Notes & Flashcards',
   formulaSheetTitle: 'GCSE & A-Level Mathematics Formula Vault',
   formulaSheetDesc: 'Complete formula sheets covering GCSE Higher Maths, Further Maths and A-Level (pure, mechanics and statistics).',
@@ -157,7 +157,7 @@ const SCOTLAND: RegionalCopy = {
   paperBannerLine1: 'UNITED KINGDOM · SCOTLAND',
   paperBannerLine2: 'SQA NATIONAL 5 / HIGHER EXAMINATION',
   footerLine1: 'Aligned to Scotland’s Curriculum for Excellence (S1–S6) — National 5 · Higher · Advanced Higher',
-  footerLine2: 'Powered by The Firmament Psychological Engine • SQA · Curriculum for Excellence',
+  footerLine2: 'Personalised tutoring, made for you • SQA · Curriculum for Excellence',
   examSimulatorSubtitle:
     'Strictly mirrors Curriculum for Excellence (CfE) and SQA National 5 / Higher unit structures with official marking instructions.',
   settingsRuleHeading: 'Curriculum for Excellence Rule:',
@@ -188,7 +188,7 @@ const WALES: RegionalCopy = {
     controlTest: 'Half-termly Assessment',
     catchUp: 'General Revision Plan',
   },
-  footerLine2: 'Powered by The Firmament Psychological Engine • WJEC boards',
+  footerLine2: 'Personalised tutoring, made for you • WJEC boards',
 };
 
 const NORTHERN_IRELAND: RegionalCopy = {
@@ -199,7 +199,7 @@ const NORTHERN_IRELAND: RegionalCopy = {
     'Strictly mirrors Key Stage 1–KS4 and CCEA GCSE / A-Level papers with official marking guidance.',
   settingsRuleHeading: 'Key Stage 4 / CCEA Rule:',
   settingsSubjectPlaceholder: 'Select a CCEA course…',
-  footerLine2: 'Powered by The Firmament Psychological Engine • CCEA exam boards',
+  footerLine2: 'Personalised tutoring, made for you • CCEA exam boards',
 };
 
 function usStateLabel(state: string): string {
@@ -228,7 +228,7 @@ function usCopy(state: string): RegionalCopy {
     examinerTrapsHeading: 'Common Pitfalls & Misconceptions To Avoid',
     examinerTrapsShort: 'Common Pitfalls',
     footerLine1: 'Aligned to US state standards (Common Core · NGSS · College Board (AP)) — Grade K–12',
-    footerLine2: 'Powered by The Firmament Psychological Engine • Supported across all 50 states + DC',
+    footerLine2: 'Personalised tutoring, made for you • Supported across all 50 states + DC',
     studyTabATP: 'State standards syllabus, Spark Notes & Flashcards',
     formulaSheetTitle: 'US Mathematics Formula Vault',
     formulaSheetDesc: 'Algebra I & II, Geometry, Pre-Calculus and AP Calculus Formula Reference.',

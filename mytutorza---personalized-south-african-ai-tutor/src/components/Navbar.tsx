@@ -185,7 +185,7 @@ export const Navbar: React.FC = () => {
             <button
               onClick={() => setIsTextbookModalOpen(true)}
               className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold transition-colors shadow-sm ${pillButtonClass}`}
-              title="Lock student textbook into AI Engine"
+              title="Use your textbook in your sessions"
             >
               <BookMarked className="w-4 h-4 text-amber-500" />
               <span className="hidden xl:inline">

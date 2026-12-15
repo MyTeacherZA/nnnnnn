@@ -459,7 +459,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
         id: `init-${Date.now()}`,
         sender: 'ai',
         agent: 'tutoring',
-        text: `${greeting} ${student?.fullName || 'Student'}! New tutoring session locked to **${cleanTopic}** for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).\n\nὮ1️ **Session Hard Lock Active:** This session is dedicated exclusively to "${cleanTopic}". Every explanation, example and guiding question stays inside this topic.\n\nὍA **Source rule:** If you upload a textbook/source with the book button, it becomes my first context and the holy grail for this session. If no source is uploaded, I use internet knowledge strictly specific to "${cleanTopic}".\n\nWhich part of "${cleanTopic}" shall we start with?`,
+        text: `${greeting} ${student?.fullName || 'Student'}! New tutoring session focused on **${cleanTopic}** for **${activeSubject?.name || 'Mathematics'}** (${student?.grade || 'Grade 12'}).\n\nὮ1️ **This session is all about "${cleanTopic}". Every explanation, example and guiding question stays inside this topic.\n\nὍA **Source rule:** If you upload a textbook/source with the book button, it becomes my first reference for this session. If no source is uploaded, I keep everything focused on "${cleanTopic}".\n\nWhich part of "${cleanTopic}" shall we start with?`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
@@ -690,7 +690,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Pacing: {student?.firmament.mercury.pacingStyle} • Lang: {activeSubject?.tutoringLanguage}
+                Made for your pace • Lang: {activeSubject?.tutoringLanguage}
               </p>
               <p className="text-[11px] text-slate-400">
                 Session: {sessionTitle.trim() || 'Untitled tutoring session'}
@@ -1046,7 +1046,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
         <button
           onClick={() => setTeachMode((v) => !v)}
           className={`absolute bottom-20 right-4 z-20 flex items-center gap-1.5 px-3 py-2 rounded-full shadow-xl border text-xs font-bold transition-all ${teachMode ? 'bg-amber-500 text-white border-amber-400' : 'bg-slate-800/95 text-slate-200 border-slate-700 hover:border-amber-500/60'}`}
-          title="Teach mode - direct Firmament-tailored lesson for this topic"
+          title="Teach mode - a direct, personalised lesson for this topic"
         >
           <GraduationCap className="w-4 h-4" />
           {teachMode ? 'Teach ON' : 'Teach'}
@@ -1073,11 +1073,11 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
             <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-400">
               {activeSubject && activeSubject.previousTermMark < 60 ? (
                 <span>
-                  ⚠️ <strong>Remedial protocol engaged:</strong> The AI will avoid cognitive overload, support foundational axioms, and confirm BODMAS/arithmetic prerequisites.
+                  ⚠️ <strong>Starting with the foundations:</strong> we'll build confidence step by step and make sure the basics are rock-solid first.
                 </span>
               ) : (
                 <span>
-                  Ὠ0 <strong>Advancement protocol engaged:</strong> The AI will push higher-order reasoning,
+                  Ὠ0 <strong>Ready to stretch:</strong> we'll push into deeper reasoning,
                   multi-topic synthesis and tricky{' '}
                   {learnerCountry === 'UK' ? 'exam-board' : learnerCountry === 'US' ? 'state / AP' : 'DBE'} pitfalls.
                 </span>

@@ -138,8 +138,8 @@ const AppContent: React.FC = () => {
             </h1>
             <p className="text-sm text-slate-400 mt-3 leading-relaxed">
               Create your account, tell us your grade, subjects and state, then complete the
-              24-item “This vs. That” Firmament diagnostic. Your Tutoring, Study and Exam agents
-              are then locked to your cognitive profile and your local curriculum standards.
+              a few quick “This vs. That” questions about how you learn best. Your Tutoring, Study and Exam help then adapts to you
+              in your own grade and curriculum.
             </p>
 
             <ul className="mt-6 grid sm:grid-cols-3 gap-3 text-left">
@@ -154,8 +154,8 @@ const AppContent: React.FC = () => {
                 </p>
               </li>
               <li className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
-                <p className="text-xs font-extrabold text-amber-300">The Firmament</p>
-                <p className="text-[11px] text-slate-400 mt-1">A per-learner cognitive learning profile.</p>
+                <p className="text-xs font-extrabold text-amber-300">Made personal for you</p>
+                <p className="text-[11px] text-slate-400 mt-1">Lessons shaped around how you learn best.</p>
               </li>
             </ul>
 

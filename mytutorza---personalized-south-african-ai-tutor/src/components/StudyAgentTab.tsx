@@ -559,7 +559,7 @@ export const StudyAgentTab: React.FC = () => {
           <div>
             <div className="flex items-center gap-2 mb-0.5">
               <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-400 border border-sky-500/30 tracking-wider">
-                The Firmament Engine
+                Personalised for you
               </span>
               <span className="text-xs text-slate-400 font-semibold hidden sm:inline">
                 {student?.grade || 'Grade 12'} • {activeSubject?.name}
@@ -640,7 +640,7 @@ export const StudyAgentTab: React.FC = () => {
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-400 mt-1.5 max-w-2xl leading-relaxed">
                       The Study Agent closes knowledge gaps, strengthens long-term memory and rebuilds
-                      confidence. Your Firmament profile, curriculum criteria and study roadmap are already
+                      confidence. Your subjects, goals and study roadmap are already here for you,
                       in context.
                     </p>
                   </div>
