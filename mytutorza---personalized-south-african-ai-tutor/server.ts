@@ -24,7 +24,7 @@ import {
 } from './serverPdfIngestion';
 import { selectSourceChunksWithScore, isPossiblyOffTopic, detectStruggleSignal } from './serverTutoringContext';
 import { searchWeb, detectNeedsWeb, webSearchConfigured } from './serverWebSearch';
-import { usResearchDomainsFor, buildUsStandardsNotes } from './serverUsStandardsNotes';
+import { usResearchDomainsFor, buildUsStandardsNotes, stateReferenceFilters } from './serverUsStandardsNotes';
 import { embedTexts, embedOne, voyageConfigured, voyageModel } from './serverEmbeddings';
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import * as webpush from 'web-push';
@@ -632,17 +632,18 @@ app.post('/api/tutoring/opening', async (req: Request, res: Response) => {
     const state = String(req.body?.state || '').trim();
     const nation = String(req.body?.nation || '').trim();
     const firmamentProfile = req.body?.firmamentProfile;
+    const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade });
 
     const system = buildFirmamentSystemPrompt({
       firmamentProfile,
       subject,
-      grade,
+      grade: learnerRegion.grade || grade,
       language: 'English',
       userQuery: topic || subject,
       taskType: 'tutoring',
-      country,
-      state,
-      nation,
+      country: learnerRegion.country || country,
+      state: learnerRegion.state || state,
+      nation: learnerRegion.nation || nation,
     });
 
     const userPrompt = topic
@@ -1083,6 +1084,11 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
     const mark = previousMark !== undefined ? Number(previousMark) : 50;
     const cleanSubject = String(subject || 'Mathematics');
     const cleanGrade = String(grade || 'Grade 12');
+    // STATE+SUBJECT HARD LOCK: signup state (DB) fills any missing body fields.
+    const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade: cleanGrade });
+    const effState = learnerRegion.state || String(state || '');
+    const effCountry = learnerRegion.country || country;
+    const effNation = learnerRegion.nation || nation;
 
     // -----------------------------------------------------------------
     // 1. CONTEXT + SOURCE + HISTORY IN PARALLEL (single round-trip).
@@ -1113,12 +1119,12 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
         topic: cleanTopic,
         subject: cleanSubject,
         grade: cleanGrade,
-        country,
-        state,
-        nation,
+        country: effCountry,
+        state: effState,
+        nation: effNation,
       }),
       recallStateReference({
-        state,
+        state: effState,
         subject: cleanSubject,
         grade: cleanGrade,
         query: `${cleanTopic} ${cleanMessage}`,
@@ -1197,7 +1203,7 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
           webSnippets = await searchWeb(
             `${cleanTopic} ${cleanMessage}`.slice(0, 300),
             3,
-            String(country || '').toUpperCase() === 'US' ? usResearchDomainsFor(state) : undefined
+            String(effCountry || '').toUpperCase() === 'US' ? usResearchDomainsFor(effState) : undefined
           );
           if (webSnippets?.length) {
             await setCache(webCacheKey, webSnippets, 60 * 60 * 12); // 12h TTL: reuse is free
@@ -1218,9 +1224,9 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
       grade: cleanGrade,
       previousMark: mark,
       language: targetLang,
-      state,
-      country,
-      nation,
+      state: effState,
+      country: effCountry,
+      nation: effNation,
       textbook,
       // Curriculum retrieval is filtered by the LOCKED TOPIC, never by an
       // arbitrary user message, so it cannot pull in off-topic chapters.
@@ -1872,6 +1878,7 @@ app.post('/api/documents/teach-section', async (req: Request, res: Response) => 
   const state = String(req.body?.state || '').trim();
   const nation = String(req.body?.nation || '').trim();
   const firmamentProfile = req.body?.firmamentProfile;
+  const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade });
 
   if (!email || !documentId || !sectionTitle) {
     return res.status(400).json({ error: 'email, documentId and sectionTitle are required.' });
@@ -1894,13 +1901,13 @@ app.post('/api/documents/teach-section', async (req: Request, res: Response) => 
     const system = buildFirmamentSystemPrompt({
       firmamentProfile,
       subject,
-      grade,
+      grade: learnerRegion.grade || grade,
       language: 'English',
       userQuery: sectionTitle,
       taskType: 'teach',
-      country,
-      state,
-      nation,
+      country: learnerRegion.country || country,
+      state: learnerRegion.state || state,
+      nation: learnerRegion.nation || nation,
       textbook: { title: source.name },
     });
 
@@ -2463,6 +2470,8 @@ app.post('/api/tutoring/analyze-spark-notes', async (req: Request, res: Response
     const sub = subject || 'Mathematics';
     const grd = grade || 'Grade 12';
     const lang = language || 'English';
+    const sparkEmail = String(req.body?.email || '').trim().toLowerCase();
+    const learnerRegion = await resolveLearnerRegion(sparkEmail, { state, country, nation, grade: grd });
     const archetype = firmamentProfile?.lifePath?.archetype || 'The Architect';
     const modality = firmamentProfile?.cognitiveVector?.primaryModality || 'Logical-Rule';
 
@@ -2476,13 +2485,13 @@ app.post('/api/tutoring/analyze-spark-notes', async (req: Request, res: Response
       const basePrompt = buildFirmamentSystemPrompt({
         firmamentProfile,
         subject: sub,
-        grade: grd,
+        grade: learnerRegion.grade || grd,
         language: lang,
         userQuery: transcript,
         taskType: 'spark-notes',
-        country,
-        state,
-        nation,
+        country: learnerRegion.country || country,
+        state: learnerRegion.state || state,
+        nation: learnerRegion.nation || nation,
       });
 
       const systemInstruction = `
@@ -3156,12 +3165,16 @@ async function recallStateReference(params: {
       .slice(0, 1000);
     const embedding = await embedOne(q);
     if (!embedding) return '';
+    // Normalise to the ingester's stored vocabulary (lowercase state,
+    // math/science/social studies/english/general, K-5/6-8/9-12 bands) —
+    // the RPC uses exact-equality filters, so raw UI values never match.
+    const filters = stateReferenceFilters(params.state, params.subject, params.grade);
     const { data, error } = await client.rpc('match_state_reference', {
       query_embedding: embedding,
       match_count: 3,
-      p_state: params.state,
-      p_subject: params.subject || null,
-      p_grade_band: params.grade || null,
+      p_state: filters.state,
+      p_subject: filters.subject,
+      p_grade_band: filters.gradeBand,
     });
     if (error || !Array.isArray(data)) return '';
     const picked = (data as any[]).filter((r) => Number(r.similarity || 0) >= 0.7);
@@ -3489,7 +3502,12 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Please choose a topic to study first.' });
     }
 
-    const curriculum = describeCurriculum(country, state, nation);
+    const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade });
+    const effState = learnerRegion.state || String(state || '');
+    const effCountry = learnerRegion.country || country;
+    const effNation = learnerRegion.nation || nation;
+    const effGrade = learnerRegion.grade || grade;
+    const curriculum = describeCurriculum(effCountry, effState, effNation);
     const learningHistory = suppliedHistory || (await getLearningHistory(email, subject));
 
     // Bounded web router for the study pack: explicit toggle, or a
@@ -3506,7 +3524,7 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
           webSnippets = await searchWeb(
             `${cleanTopic} ${cleanTitle}`.slice(0, 300),
             3,
-            String(country || '').toUpperCase() === 'US' ? usResearchDomainsFor(state) : undefined
+            String(effCountry || '').toUpperCase() === 'US' ? usResearchDomainsFor(effState) : undefined
           );
           if (webSnippets?.length) {
             await setCache(webCacheKey, webSnippets, 60 * 60 * 12); // 12h TTL
@@ -3528,7 +3546,7 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
     ].join('|');
 
     const cacheKey =
-      `study:${country || 'ZA'}:${state || ''}:${grade}:${subject}:${cleanTopic}:${term}:${
+      `study:${effCountry || 'ZA'}:${effState || ''}:${effGrade}:${subject}:${cleanTopic}:${term}:${
         language || 'English'
       }:${includeWeb ? 'web' : ''}:${profileSignature}`
         .toLowerCase()
@@ -3566,23 +3584,36 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
     const systemInstruction = buildStudySystemPrompt({
       firmamentProfile,
       subject,
-      grade,
+      grade: effGrade,
       topic: cleanTopic,
       title: cleanTitle,
       term,
       language,
-      state,
-      country,
-      nation,
+      state: effState,
+      country: effCountry,
+      nation: effNation,
       roadmap,
       learningHistory,
       webSnippets,
     });
 
+    // Tier-2 on-demand depth: retrieved state+subject installment chunks
+    // appended under the Tier-1 hard lock (never injected wholesale).
+    const studyStateRef =
+      String(effCountry || '').toUpperCase() === 'US'
+        ? await recallStateReference({
+            state: effState,
+            subject: String(subject || ''),
+            grade: String(effGrade || ''),
+            query: `${cleanTopic} ${cleanTitle}`,
+          })
+        : '';
+    const finalStudySystem = studyStateRef ? `${systemInstruction}\n${studyStateRef}` : systemInstruction;
+
     const studyPackResult = await runAiAgent({
       agent: 'study',
       email,
-      system: systemInstruction,
+      system: finalStudySystem,
       user: `Create today's STUDY SESSION pack for ${grade} ${subject} on the topic "${cleanTopic}". Diagnose gaps first, teach directly in the learner's cognitive delivery style, then build recall and a short quiz. JSON only.`,
       jsonMode: true,
       temperature: 0.35,
@@ -4348,14 +4379,18 @@ app.post('/api/roadmap/generate', async (req: Request, res: Response) => {
     const mark = previousMark !== undefined ? Number(previousMark) : 50;
     const isRemedial = mark < 60;
     const targetLang = language || 'English';
-    const curriculum = describeCurriculum(country, state, nation);
+    const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade: targetGrade });
+    const effState = learnerRegion.state || String(state || '');
+    const effCountry = learnerRegion.country || country;
+    const effNation = learnerRegion.nation || nation;
+    const curriculum = describeCurriculum(effCountry, effState, effNation);
     const learningHistory = await getLearningHistory(email, targetSubject);
     const progressSignature = `${learningHistory?.overall?.attempted || 0}-${
       learningHistory?.overall?.correct || 0
     }`;
 
     const cacheKey =
-      `roadmap:${weeksWanted}w:${country || 'ZA'}:${state || ''}:${targetGrade}:${targetSubject}:${mark}:${targetExam || 'general'}:${
+      `roadmap:${weeksWanted}w:${effCountry || 'ZA'}:${effState || ''}:${targetGrade}:${targetSubject}:${mark}:${targetExam || 'general'}:${
         focusTopic || 'all'
       }:${targetLang}:${progressSignature}`
         .toLowerCase()
@@ -4396,8 +4431,8 @@ CURRICULUM SPECIFICATIONS:
 - Language of instruction: ${targetLang}
 
 CURRICULUM GROUNDING (${curriculum.frameworkLabel}):
-${getCurriculumDirective({ subject: targetSubject, grade: targetGrade, topic: focusTopic, state, country, nation })}
-${String(country || '').toUpperCase() === 'US' ? buildUsStandardsNotes({ subject: targetSubject, grade: targetGrade, state, topic: focusTopic }) : ''}
+${getCurriculumDirective({ subject: targetSubject, grade: targetGrade, topic: focusTopic, state: effState, country: effCountry, nation: effNation })}
+${String(effCountry || '').toUpperCase() === 'US' ? buildUsStandardsNotes({ subject: targetSubject, grade: targetGrade, state: effState, topic: focusTopic, feature: 'roadmap' }) : ''}
 
 RETURN STRICT JSON matching this schema:
 {
@@ -4440,7 +4475,16 @@ RETURN STRICT JSON matching this schema:
 }
 `;
 
-    const roadmapSystemInstruction = `${systemInstruction}\n\n${buildLearningHistoryBlock(learningHistory)}`;
+    const roadmapStateRef =
+      String(effCountry || '').toUpperCase() === 'US'
+        ? await recallStateReference({
+            state: effState,
+            subject: targetSubject,
+            grade: targetGrade,
+            query: `${focusTopic || targetSubject} ${targetExam || ''}`,
+          })
+        : '';
+    const roadmapSystemInstruction = `${systemInstruction}\n\n${buildLearningHistoryBlock(learningHistory)}${roadmapStateRef ? `\n${roadmapStateRef}` : ''}`;
 
     const roadmapResult = await runAiAgent({
       agent: 'roadmap',
@@ -4557,14 +4601,18 @@ function resolveExamPaper(country: string, examType?: string): { paperType: stri
 app.post('/api/exam/generate', async (req: Request, res: Response) => {
   try {
     if (await rejectWithoutAgentAccess(req, res, 'exam')) return;
-    const { subject, grade, examType, durationMinutes, topic, term, state, country, nation, includeWeb } = req.body;
+    const { subject, grade, examType, durationMinutes, topic, term, state, country, nation, includeWeb, firmamentProfile, previousMark } = req.body;
     const email = String(req.body?.email || '').trim().toLowerCase();
     const dur = Number(durationMinutes) || 60;
-    const countryCode = String(country || 'US').toUpperCase();
+    const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade });
+    const effState = learnerRegion.state || String(state || '');
+    const effCountry = learnerRegion.country || country;
+    const effNation = learnerRegion.nation || nation;
+    const countryCode = String(effCountry || 'US').toUpperCase();
     const resolvedExam = resolveExamPaper(countryCode, examType);
     const paperType = resolvedExam.paperType;
     const resolvedTerm = resolvedExam.term;
-    const curriculum = describeCurriculum(country, state, nation);
+    const curriculum = describeCurriculum(effCountry, effState, effNation);
     const learningHistory = await getLearningHistory(email, subject);
     const progressSignature = `${learningHistory?.overall?.attempted || 0}-${
       learningHistory?.overall?.correct || 0
@@ -4583,7 +4631,7 @@ app.post('/api/exam/generate', async (req: Request, res: Response) => {
           webSnippets = await searchWeb(
             `${topic || subject} ${subject}`.slice(0, 300),
             3,
-            countryCode === 'US' ? usResearchDomainsFor(state) : undefined
+            countryCode === 'US' ? usResearchDomainsFor(effState) : undefined
           );
           if (webSnippets?.length) {
             await setCache(webCacheKey, webSnippets, 60 * 60 * 12); // 12h TTL
@@ -4609,7 +4657,7 @@ ${webSnippets
         : '';
 
     const cacheKey =
-      `exam:${country || 'ZA'}:${state || ''}:${grade}:${subject}:${paperType}:${dur}:${topic || 'general'}:${includeWeb ? 'web' : ''}:${progressSignature}`
+      `exam:${effCountry || 'ZA'}:${effState || ''}:${grade}:${subject}:${paperType}:${dur}:${topic || 'general'}:${includeWeb ? 'web' : ''}:${progressSignature}`
         .toLowerCase()
         .replace(/\s+/g, '_');
     const cached = await getCache(cacheKey);
@@ -4636,8 +4684,8 @@ Allocated Time: ${dur} minutes
 Topic Focus: ${topic ? topic : curriculum.isUS ? 'Full state standards for this course' : curriculum.isUK ? 'Full specification content for this qualification' : 'Full CAPS Syllabus for this exam stage'}
 
 CURRICULUM & EXAM SPECIFICATION (${curriculum.frameworkLabel}):
-${getCurriculumDirective({ subject, grade, topic, state, country, nation })}
-${countryCode === 'US' ? buildUsStandardsNotes({ subject, grade, state, topic }) : ''}
+${getCurriculumDirective({ subject, grade, topic, state: effState, country: effCountry, nation: effNation })}
+${countryCode === 'US' ? buildUsStandardsNotes({ subject, grade, state: effState, topic, feature: 'exam' }) : ''}
 ${webSnippetsBlock}
 
 TARGET LENGTH MANDATE (NON-NEGOTIABLE):
@@ -4689,7 +4737,19 @@ Return valid JSON conforming strictly to:
 }
 `;
 
-    const examSystemInstruction = `${systemInstruction}\n\n${buildLearningHistoryBlock(learningHistory)}
+    const examStateRef =
+      countryCode === 'US'
+        ? await recallStateReference({
+            state: effState,
+            subject: String(subject || ''),
+            grade: String(grade || ''),
+            query: `${topic || ''} ${paperType || ''} ${subject || ''}`,
+          })
+        : '';
+    const firmamentBrief = firmamentProfile
+      ? `\nLEARNER FIRMAMENT PROFILE (delivery/personalisation only — never override the state+subject hard lock above): archetype=${firmamentProfile?.lifePath?.archetype || 'The Architect'}, element=${firmamentProfile?.mercury?.element || 'Air'}, modality=${firmamentProfile?.cognitiveVector?.primaryModality || 'Logical-Rule'}${previousMark !== undefined ? `, previousMark=${Number(previousMark)}% (${Number(previousMark) < 60 ? 'REMEDIAL_SCAFFOLD — weight questions toward prerequisite gaps identified in learning history' : 'ADVANCEMENT_SCAFFOLD — emphasise synthesis and examiner traps'})` : ''}.`
+      : '';
+    const examSystemInstruction = `${systemInstruction}\n\n${buildLearningHistoryBlock(learningHistory)}${examStateRef ? `\n${examStateRef}` : ''}${firmamentBrief}
 \nEXAM AGENT ROLE LOCK (NON-NEGOTIABLE):
 - This is the EXAM AGENT, not the Tutoring Agent and not the Study Agent.
 - Purpose: simulate authentic assessment under exam conditions.
@@ -4840,6 +4900,16 @@ app.post('/api/exam/submit', async (req: Request, res: Response) => {
     }
 
     const maxScore = Number(paper?.totalMarks || questions.reduce((acc, q) => acc + Number(q?.marks || 0), 0) || 0);
+    const gradingRegion = await resolveLearnerRegion(email, {
+      state: String(req.body?.state || ''),
+      country: String(req.body?.country || ''),
+      nation: String(req.body?.nation || ''),
+      grade,
+    });
+    const gradingLock =
+      String(gradingRegion.country || '').toUpperCase() === 'US' && gradingRegion.state
+        ? `\n\nSTATE+SUBJECT GRADING LOCK: Grade strictly within ${gradingRegion.state} ${subject} expectations for ${grade} (${examType}). Apply the paper's own rubric/solutions; do not import another state's standards, marking conventions, or content that this state's framework does not include.`
+        : '';
 
     const gradingQuestions: any[] = [];
     for (const q of questions) {
@@ -4876,7 +4946,7 @@ app.post('/api/exam/submit', async (req: Request, res: Response) => {
     const examResult = await runAiAgent({
       agent: 'exam',
       email,
-      system: EXAM_GRADING_SYSTEM,
+      system: `${EXAM_GRADING_SYSTEM}${gradingLock}`,
       user: JSON.stringify({
         subject,
         grade,
@@ -5447,6 +5517,43 @@ async function findProfileByEmail(client: any, email: string) {
     .limit(1)
     .maybeSingle();
   return data || null;
+}
+
+/**
+ * STATE+SUBJECT HARD-LOCK resolution: merge the request body's
+ * state/country/nation/grade with the learner's stored signup profile
+ * (student_profiles by email). Body values win when the client sends them;
+ * DB values fill gaps so an omitted field can never silently drop the
+ * state lock (or default to the wrong country). This is curriculum
+ * resolution only — unrelated to the Firmament psychometric profile.
+ */
+async function resolveLearnerRegion(
+  email: string,
+  body: { state?: string; country?: string; nation?: string; grade?: string },
+): Promise<{ state: string; country: string; nation: string; grade: string; subjects: any[] }> {
+  const merged = {
+    state: String(body.state || '').trim(),
+    country: String(body.country || '').trim(),
+    nation: String(body.nation || '').trim(),
+    grade: String(body.grade || '').trim(),
+    subjects: [] as any[],
+  };
+  try {
+    if (email) {
+      const client = getServiceSupabaseClient();
+      const profile = client ? await findProfileByEmail(client, email) : null;
+      if (profile) {
+        if (!merged.state && profile.state) merged.state = String(profile.state).trim();
+        if (!merged.country && profile.country) merged.country = String(profile.country).trim();
+        if (!merged.nation && profile.nation) merged.nation = String(profile.nation).trim();
+        if (!merged.grade && profile.grade) merged.grade = String(profile.grade).trim();
+        if (Array.isArray(profile.subjects)) merged.subjects = profile.subjects;
+      }
+    }
+  } catch {
+    // Fall back to body values only — never block the agent on resolution.
+  }
+  return merged;
 }
 
 async function latestSubscriptionFor(client: any, profileId: string) {
@@ -6044,7 +6151,11 @@ app.post('/api/termtests/generate', async (req: Request, res: Response) => {
   const { subject, grade, term, examType, durationMinutes, country, state, nation } = req.body || {};
   const sub = subject || 'Mathematics';
   const grd = grade || 'Grade 12';
-  const countryCode = String(country || 'US').toUpperCase();
+  const termEmail = String(req.body?.email || '').trim().toLowerCase();
+  const learnerRegion = await resolveLearnerRegion(termEmail, { state, country, nation, grade: grd });
+  const effState = learnerRegion.state || String(state || '');
+  const effNation = learnerRegion.nation || nation;
+  const countryCode = String(learnerRegion.country || country || 'US').toUpperCase();
   const trm = term || (countryCode === 'ZA' ? 'Term 1' : 'Unit 1');
   const exam = examType || (countryCode === 'US' ? 'Exam' : countryCode === 'UK' ? 'Mock Exam' : 'Term Test');
   const dur = Number(durationMinutes) || 60;
@@ -6054,9 +6165,9 @@ app.post('/api/termtests/generate', async (req: Request, res: Response) => {
     subject: sub,
     grade: grd,
     topic: trm,
-    state,
+    state: effState,
     country: countryCode,
-    nation,
+    nation: effNation,
   });
   const examiner =
     countryCode === 'US'
@@ -6070,7 +6181,7 @@ You are ${examiner}. Generate a ${exam} for ${grd} ${sub} (${trm}).
 Duration: ${dur} minutes. Include sections, questions, mark allocations, examiner traps, and an official answer sheet with rubrics.
 Ground all content in the learner's curriculum framework:
 ${framework}
-${countryCode === 'US' ? buildUsStandardsNotes({ subject: sub, grade: grd, state, topic: trm }) : ''}
+${countryCode === 'US' ? buildUsStandardsNotes({ subject: sub, grade: grd, state: effState, topic: trm, feature: 'exam' }) : ''}
 
 Return valid JSON with:
 {

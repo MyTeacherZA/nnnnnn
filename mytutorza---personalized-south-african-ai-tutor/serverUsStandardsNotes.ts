@@ -19,6 +19,42 @@ export interface UsNotesParams {
   grade?: string;
   state?: string;
   topic?: string;
+  /** Feature applying the lock: tutoring | study | roadmap | exam | notes | teach. */
+  feature?: string;
+}
+
+/**
+ * Normalise learner state/subject/grade into the exact vocabulary the
+ * ingester wrote into state_reference (scripts/ingest-state-installments.ts):
+ * state = lowercase filename with spaces ("new york"), subject ∈
+ * {math, science, social studies, english, general}, grade_band ∈
+ * {K-5, 6-8, 9-12, K-12}. recallStateReference passes these verbatim to the
+ * match_state_reference RPC (exact-equality filters), so raw UI values
+ * ("Texas", "Mathematics", "Grade 9") must never reach it unnormalised.
+ */
+export function stateReferenceFilters(
+  state?: string,
+  subject?: string,
+  grade?: string,
+): { state: string; subject: string | null; gradeBand: string | null } {
+  const normalizedState = String(state || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const key = subjectKey(subject);
+  const subjectFilter =
+    key === 'math' || key === 'science' || key === 'english'
+      ? key
+      : key === 'social studies' || key === 'history'
+        ? 'social studies'
+        : normalizedState
+          ? 'general'
+          : null;
+  const n = gradeNumber(grade);
+  const gradeBand = !n ? 'K-12' : n <= 5 ? 'K-5' : n <= 8 ? '6-8' : '9-12';
+  return { state: normalizedState, subject: subjectFilter, gradeBand };
 }
 
 export function gradeNumber(grade?: string): number {
@@ -150,11 +186,24 @@ export function buildUsStandardsNotes(params: UsNotesParams): string {
     'grade-level topics for the learner’s subject';
   const topic = String(params.topic || '').trim();
   const domains = usResearchDomainsFor(params.state).join(', ');
+  const subjectFramework =
+    key === 'science'
+      ? profile.science
+      : key === 'social studies' || key === 'history'
+        ? profile.socialStudies
+        : profile.framework;
+  const feature = String(params.feature || 'tutoring').trim() || 'tutoring';
 
   return `
 --------------------------------------------------------------------------------
 US SCHOOL CURRICULUM NOTES — HARD TEACHING / RESEARCH LOCK
 --------------------------------------------------------------------------------
+STATE+SUBJECT HARD LOCK (NON-NEGOTIABLE — applies to this ${feature} output and every explanation, note, roadmap step, exam item, activity and flashcard you produce):
+- Learner state: ${params.state || 'United States (state not specified — use the generic US grade map below and do not invent a state)'}. Subject: ${params.subject || 'the subject'}. Grade: ${grade || 'unknown'}.
+- Teach ONLY this subject as defined by this state's framework: ${subjectFramework}.
+- Course in this state at this grade: ${course}. Topic sequence for this state/subject/band: ${sequence}.
+- Do NOT substitute another state's framework, course names, assessments, or sequence. Do NOT present assessments that do not exist in this state (see assessment reality in the card below), and do NOT omit tests this state actually administers.
+- This lock is about CONTENT/CURRICULUM ONLY. It is separate from the learner's Firmament profile (delivery style) — never let delivery style override curriculum content, and never let generic nationwide content override this state's framework.
 Learner: US${params.state ? ` / ${params.state}` : ''}, grade ${grade || 'unknown'}, studying ${params.subject || 'the subject'}.
 ${stateProfileBlock(params.state)}
 Typical course at this grade: ${course}.

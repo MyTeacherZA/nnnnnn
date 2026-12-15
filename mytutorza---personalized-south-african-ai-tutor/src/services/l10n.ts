@@ -292,6 +292,72 @@ const US_EXAM_TYPES = [
   'Semester Unit Test',
 ];
 
+/**
+ * Per-state exam frameworks: the Exam tab must offer the learner's OWN
+ * state test names (Regents, STAAR EOC, Keystone, FAST/EOC, CAASPP/CAST,
+ * IAR/ISA/ACT, MCAS, SBA/WCAS, OSAS, ILEARN, M-STEP/MME, etc.) so the
+ * generated paper targets the correct state+subject hard lock.
+ * Keys are normalised state names (lowercase, no spaces).
+ */
+const STATE_EXAM_TYPES: Record<string, string[]> = {
+  newyork: ['NY Regents Exam', 'NYS Grades 3-8 Test (ELA/Math)', 'NYS Grade 5/8 Science Test', 'Mid-Year Benchmark Exam'],
+  texas: ['STAAR EOC Exam', 'STAAR Grade-Level Test (Grades 3-8)', 'STAAR Grade 8 Social Studies', 'Mid-Year Benchmark Exam'],
+  pennsylvania: ['Keystone Exam', 'PSSA Test (Grades 3-8)', 'Mid-Year Benchmark Exam'],
+  florida: ['FAST Progress Monitoring (PM3)', 'Florida EOC Exam (Algebra 1 / Geometry / Biology / Civics / U.S. History)', 'Statewide Science Assessment', 'Mid-Year Benchmark Exam'],
+  california: ['CAASPP Smarter Balanced', 'CAST Science Test', 'Mid-Year Benchmark Exam'],
+  illinois: ['IAR Test (Grades 3-8)', 'ISA Science Test', 'ACT with Writing (Grade 11)', 'Mid-Year Benchmark Exam'],
+  michigan: ['M-STEP Test', 'PSAT 8/9 or PSAT 10', 'SAT with Essay — Michigan Merit Exam (Grade 11)', 'Mid-Year Benchmark Exam'],
+  massachusetts: ['MCAS Test', 'MCAS STE (Science)', 'MCAS Civics (Grade 8)', 'Mid-Year Benchmark Exam'],
+  washington: ['SBA Test (ELA/Math)', 'WCAS Science Test', 'Mid-Year Benchmark Exam'],
+  oregon: ['OSAS Smarter Balanced', 'OSAS Science Test', 'Mid-Year Benchmark Exam'],
+  indiana: ['ILEARN Test', 'ILEARN Science / Social Studies', 'SAT School Day (Grade 11)', 'Mid-Year Benchmark Exam'],
+  ohio: ['Ohio State Test (OST)', 'Ohio End-of-Course Exam', 'Mid-Year Benchmark Exam'],
+  tennessee: ['TCAP Test', 'TCAP End-of-Course Exam', 'Mid-Year Benchmark Exam'],
+  northcarolina: ['NC EOG Test', 'NC EOC Exam (English II / NC Math 1 / NC Math 3 / Biology)', 'Mid-Year Benchmark Exam'],
+  georgia: ['Georgia Milestones EOG', 'Georgia Milestones EOC', 'Mid-Year Benchmark Exam'],
+  arizona: ['AASA Test (Grades 3-8)', 'AzSCI Science Test', 'ACT (Grade 11)', 'Mid-Year Benchmark Exam'],
+  colorado: ['CMAS Test', 'PSAT (Grades 9-10)', 'SAT (Grade 11)', 'Mid-Year Benchmark Exam'],
+  connecticut: ['Smarter Balanced Test', 'NGSS Assessment (Science)', 'Connecticut SAT School Day (Grade 11)', 'Mid-Year Benchmark Exam'],
+  newjersey: ['NJSLA-Adaptive Test', 'NJSLA-Science Test', 'NJGPA (Grade 11 Graduation)', 'Mid-Year Benchmark Exam'],
+  southcarolina: ['SC READY Test', 'EOCEP End-of-Course Exam', 'Mid-Year Benchmark Exam'],
+  virginia: ['SOL Test', 'SOL End-of-Course (EOC) Exam', 'Mid-Year Benchmark Exam'],
+  minnesota: ['MCA Test', 'Mid-Year Benchmark Exam'],
+  wisconsin: ['Forward Exam', 'PreACT Secure', 'ACT with Writing (Grade 11)', 'Mid-Year Benchmark Exam'],
+  wyoming: ['WY-TOPP Test', 'ACT with Writing (Grade 11)', 'Mid-Year Benchmark Exam'],
+  utah: ['RISE Test', 'Utah Aspire Plus (Grades 9-10)', 'ACT (Grade 11)', 'Mid-Year Benchmark Exam'],
+  nevada: ['Smarter Balanced Test', 'Nevada Science Assessment', 'ACT (Grade 11)', 'Mid-Year Benchmark Exam'],
+  newhampshire: ['NH SAS Test', 'SAT School Day (Grade 11)', 'Mid-Year Benchmark Exam'],
+  rhodeisland: ['RICAS Test', 'NGSA Science Test', 'SAT School Day (Grade 11)', 'Mid-Year Benchmark Exam'],
+  maryland: ['MCAP Test', 'MISA Science Assessment', 'MCAP Government EOC', 'Mid-Year Benchmark Exam'],
+  vermont: ['VTCAP Test', 'Mid-Year Benchmark Exam'],
+  kansas: ['KAP Test (Grades 3-8, 10)', 'KAP Science Test', 'Mid-Year Benchmark Exam'],
+  kentucky: ['KSA Test', 'Mid-Year Benchmark Exam'],
+  louisiana: ['LEAP 2025 Test', 'LEAP 2025 End-of-Course Exam', 'Mid-Year Benchmark Exam'],
+  maine: ['Maine Through-Year Assessment', 'Maine Science Assessment', 'Mid-Year Benchmark Exam'],
+  iowa: ['ISASP Test', 'Mid-Year Benchmark Exam'],
+  mississippi: ['MAAP Test', 'MAAP End-of-Course Exam', 'Mid-Year Benchmark Exam'],
+  missouri: ['MAP Grade-Level Test', 'MAP End-of-Course Exam', 'Mid-Year Benchmark Exam'],
+  montana: ['MAST Through-Year Test', 'Montana Science Assessment', 'ACT with Writing (Grade 11)', 'Mid-Year Benchmark Exam'],
+  nebraska: ['NSCAS Test', 'ACT (Grade 11)', 'Mid-Year Benchmark Exam'],
+  oklahoma: ['OSTP Test', 'CCRA (Grade 11: ACT + Science/U.S. History)', 'Mid-Year Benchmark Exam'],
+  alabama: ['ACAP Summative Test', 'Mid-Year Benchmark Exam'],
+  alaska: ['AK STAR Test', 'Alaska Science Assessment', 'Mid-Year Benchmark Exam'],
+  arkansas: ['ATLAS Test', 'ATLAS End-of-Course Exam', 'Mid-Year Benchmark Exam'],
+  delaware: ['Smarter Balanced Test', 'DCAS Science / Social Studies', 'SAT (Grade 11)', 'Mid-Year Benchmark Exam'],
+  hawaii: ['Smarter Balanced Test', 'Hawaii State Science Assessment', 'Mid-Year Benchmark Exam'],
+  idaho: ['ISAT Test', 'Mid-Year Benchmark Exam'],
+  southdakota: ['Smarter Balanced / SD-ACT Test', 'SD Science Assessment', 'Mid-Year Benchmark Exam'],
+  westvirginia: ['WVGSA Test', 'SAT School Day (Grade 11)', 'Mid-Year Benchmark Exam'],
+  newmexico: ['NM-MSSA Test', 'NM-ASR Science Test', 'SAT School Day (Grade 11)', 'Mid-Year Benchmark Exam'],
+};
+
+function stateExamKey(state?: string): string {
+  return String(state || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+}
+
 const UK_EXAM_TYPES = [
   'Mid-Year Mock Examination',
   'Mock Examination',
@@ -315,11 +381,12 @@ function countryCodeOf(country?: string): string {
 }
 
 /** Region-appropriate exam paper types for the Exam Agent simulator. */
-export function examTypesFor(country?: string, _nation?: string, _state?: string): string[] {
+export function examTypesFor(country?: string, _nation?: string, state?: string): string[] {
   const code = countryCodeOf(country);
   if (code === 'UK') return UK_EXAM_TYPES;
   if (code === 'ZA') return ZA_EXAM_TYPES;
-  return US_EXAM_TYPES;
+  const stateTypes = STATE_EXAM_TYPES[stateExamKey(state)];
+  return stateTypes && stateTypes.length ? stateTypes : US_EXAM_TYPES;
 }
 
 /** Region-appropriate study term / semester grouping labels. */
@@ -331,11 +398,10 @@ export function studyTermsFor(country?: string, _nation?: string, _state?: strin
 }
 
 /** Region-appropriate default exam paper type. */
-export function defaultExamTypeFor(country?: string, _nation?: string, _state?: string): string {
+export function defaultExamTypeFor(country?: string, nation?: string, state?: string): string {
   const code = countryCodeOf(country);
-  if (code === 'UK') return UK_EXAM_TYPES[0];
   if (code === 'ZA') return ZA_EXAM_TYPES[2];
-  return US_EXAM_TYPES[0];
+  return examTypesFor(country, nation, state)[0];
 }
 
 /** Region-appropriate default study term. */

@@ -144,6 +144,9 @@ export const ExamAgentTab: React.FC = () => {
           state: student?.state,
           country: student?.country,
           nation: student?.nation,
+          firmamentProfile: student?.firmament,
+          previousMark: activeSubject?.previousTermMark,
+          language: activeSubject?.tutoringLanguage,
           includeWeb: includeWeb || undefined,
         }),
       });
@@ -249,6 +252,11 @@ export const ExamAgentTab: React.FC = () => {
                 </option>
               ))}
             </select>
+            {student?.state && (
+              <p className="text-[10px] text-slate-400 mt-1">
+                Hard-locked to your {student.state} standards &amp; {examType} framework for {activeSubject?.name || 'this subject'}.
+              </p>
+            )}
           </div>
 
           {/* Duration Selector */}
