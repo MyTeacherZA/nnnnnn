@@ -1,5 +1,5 @@
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -89,6 +89,44 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const app = express();
 const port = parseInt(process.env.PORT || '8080', 10);
 
+// Render/Cloudflare proxy chain: trust the first hop so req.ip is the real
+// client address (required for meaningful rate limiting).
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// ---------------------------------------------------------------------------
+// SECURITY HEADERS (all responses)
+// ---------------------------------------------------------------------------
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.paddle.com https://checkout.paddle.com https://www.paypal.com https://www.paypalobjects.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
+      "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' data: blob:",
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.paddle.com https://checkout.paddle.com https://www.paypal.com https://www.paypalobjects.com https://*.paypal.com",
+      "frame-src 'self' https://checkout.paddle.com https://www.paypal.com https://www.sandbox.paypal.com https://*.paypal.com",
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' https://checkout.paddle.com https://www.paypal.com https://www.sandbox.paypal.com",
+      "frame-ancestors 'none'",
+      'upgrade-insecure-requests',
+    ].join('; '),
+  );
+  next();
+});
+
 app.use(
   express.json({
     limit: '10mb',
@@ -97,6 +135,99 @@ app.use(
     },
   }),
 );
+
+// ---------------------------------------------------------------------------
+// RATE LIMITING (in-memory fixed window; single-instance deploy)
+// ---------------------------------------------------------------------------
+type RateSpec = { windowMs: number; max: number; keyFn?: (req: Request) => string };
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
+}, 60_000).unref?.();
+
+function rateLimiter(spec: RateSpec) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const key = spec.keyFn ? spec.keyFn(req) : req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const bucket = rateBuckets.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      rateBuckets.set(key, { count: 1, resetAt: now + spec.windowMs });
+      return next();
+    }
+    bucket.count += 1;
+    if (bucket.count > spec.max) {
+      res.setHeader('Retry-After', String(Math.ceil((bucket.resetAt - now) / 1000)));
+      return res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.', code: 'RATE_LIMITED' });
+    }
+    return next();
+  };
+}
+
+// Global API ceiling, then tighter ceilings for expensive/auth-sensitive paths.
+app.use('/api', rateLimiter({ windowMs: 60_000, max: 300 }));
+const expensiveLimiter = rateLimiter({ windowMs: 60_000, max: 40 });
+for (const p of [
+  '/api/tutoring/chat',
+  '/api/tutoring/opening',
+  '/api/tutoring/analyze-spark-notes',
+  '/api/tutoring/source/ingest',
+  '/api/documents/ingest',
+  '/api/documents/teach-section',
+  '/api/study/generate',
+  '/api/roadmap/generate',
+  '/api/exam/generate',
+  '/api/exam/submit',
+  '/api/termtests/generate',
+  '/api/notes/generate',
+]) {
+  app.use(p, expensiveLimiter);
+}
+app.use(
+  '/api/auth/request-password-reset',
+  rateLimiter({
+    windowMs: 10 * 60_000,
+    max: 5,
+    keyFn: (req) =>
+      `${req.ip || 'unknown'}:${String(req.body?.email || '').trim().toLowerCase()}`,
+  }),
+);
+app.use('/api/feedback', rateLimiter({ windowMs: 60_000, max: 5 }));
+app.use('/api/profile/sync', rateLimiter({ windowMs: 60_000, max: 30 }));
+app.use('/api/billing/paypal/confirm', rateLimiter({ windowMs: 60_000, max: 20 }));
+app.use('/api/billing/paddle/confirm', rateLimiter({ windowMs: 60_000, max: 20 }));
+
+// ---------------------------------------------------------------------------
+// SHARED SECRET / OPS HELPERS
+// ---------------------------------------------------------------------------
+function secretsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(String(provided || ''));
+  const b = Buffer.from(String(expected || ''));
+  if (!a.length || a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function isOpsRequest(req: Request): boolean {
+  const expected = String(process.env.OPS_TOKEN || '').trim();
+  if (!expected) return false;
+  const header = String(req.headers['x-ops-token'] || '').trim();
+  const auth = String(req.headers.authorization || '');
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  return secretsMatch(header, expected) || secretsMatch(bearer, expected);
+}
+
+/** Owner-only guard for admin/debug/costly utility endpoints. Returns true when rejected. */
+function rejectUnlessOps(req: Request, res: Response): boolean {
+  if (!String(process.env.OPS_TOKEN || '').trim()) {
+    res.status(503).json({ error: 'OPS_TOKEN is not configured on the server.' });
+    return true;
+  }
+  if (!isOpsRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return true;
+  }
+  return false;
+}
 
 // In-memory cache mirror (L1). Upstash is the shared L2 when configured.
 const cacheVault = new Map<string, { data: any; expiry: number }>();
@@ -623,6 +754,7 @@ async function runAiAgent(params: {
 // TUTORING OPENING MESSAGE — AI-generated personalized greeting
 // ---------------------------------------------------------------------
 app.post('/api/tutoring/opening', async (req: Request, res: Response) => {
+  if (await rejectWithoutAgentAccess(req, res, 'tutoring', { skipTrialBump: true })) return;
   try {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const subject = String(req.body?.subject || 'Mathematics').trim();
@@ -664,7 +796,7 @@ app.post('/api/tutoring/opening', async (req: Request, res: Response) => {
       return res.status(402).json({ error: 'Quota exceeded', code: 'AI_QUOTA_EXCEEDED' });
     }
 
-    const reply = aiResult.reply || `${student?.fullName || 'Student'}, I'm ready to help you with ${subject}. What topic shall we start with?`;
+    const reply = aiResult.reply || `${String(req.body?.name || req.body?.fullName || 'Student')}, I'm ready to help you with ${subject}. What topic shall we start with?`;
     return res.json({ opening: reply });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to generate opening.' });
@@ -710,7 +842,84 @@ function getServiceSupabaseClient() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// AUTH — verify the caller's Supabase session JWT and derive identity from it.
+// The client attaches `Authorization: Bearer <access_token>` to /api calls
+// (see src/services/auth.ts installAuthFetch). Claimed emails in bodies/queries
+// are NEVER trusted for identity when a verified session is available.
+// AUTH_ENFORCEMENT=off disables the hard requirement (emergency escape hatch;
+// dev/local mode without Supabase Auth keeps working because billing is off).
+// ---------------------------------------------------------------------------
+const AUTH_ENFORCED = String(process.env.AUTH_ENFORCEMENT || 'on').trim().toLowerCase() !== 'off';
+
+interface AuthedUser {
+  id: string;
+  email: string;
+}
+
+const authUserCache = new Map<string, { user: AuthedUser | null; expiresAt: number }>();
+
+async function getAuthedUser(req: Request): Promise<AuthedUser | null> {
+  const header = String(req.headers.authorization || '');
+  if (!header.toLowerCase().startsWith('bearer ')) return null;
+  const token = header.slice(7).trim();
+  if (!token || token.length > 4096) return null;
+  const cacheKey = createHash('sha256').update(token).digest('hex');
+  const cached = authUserCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.user;
+  let user: AuthedUser | null = null;
+  try {
+    const apiKey =
+      process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseServerAnonKey;
+    if (supabaseServerUrl && apiKey) {
+      const r = await fetch(`${supabaseServerUrl.replace(/\/+$/, '')}/auth/v1/user`, {
+        headers: { apikey: apiKey, Authorization: `Bearer ${token}` },
+      });
+      if (r.ok) {
+        const j: any = await r.json().catch(() => null);
+        if (j?.id && j?.email) {
+          user = { id: String(j.id), email: String(j.email).trim().toLowerCase() };
+        }
+      }
+    }
+  } catch {
+    user = null;
+  }
+  authUserCache.set(cacheKey, { user, expiresAt: Date.now() + 120_000 });
+  if (authUserCache.size > 500) {
+    const now = Date.now();
+    for (const [k, v] of authUserCache) if (v.expiresAt <= now) authUserCache.delete(k);
+  }
+  return user;
+}
+
+/**
+ * Returns the verified caller email, canonicalising req.body.email so every
+ * downstream handler (region resolution, usage metering, profile lookup)
+ * sees the authenticated identity — never a caller-claimed one.
+ * Sends 401 and returns null when auth is enforced and no valid session exists.
+ */
+async function requireAuthedEmail(req: Request, res: Response): Promise<string | null> {
+  const authed = await getAuthedUser(req);
+  if (authed) {
+    if (req.body && typeof req.body === 'object') req.body.email = authed.email;
+    return authed.email;
+  }
+  if (AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) {
+    res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+    return null;
+  }
+  // Billing/auth not enforced (local dev): fall back to the claimed email.
+  const claimed = String(
+    req.body?.email || req.body?.userEmail || (req.query?.email as string) || '',
+  )
+    .trim()
+    .toLowerCase();
+  return claimed || null;
+}
+
 app.get('/api/ai/diagnostic', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const resolveLane = (name: 'grok' | 'deepseek' | 'groq') => {
     if (name === 'grok' && GROK_API_KEY) return { provider: 'grok', baseUrl: GROK_BASE_URL, apiKey: GROK_API_KEY, model: GROK_MODEL };
     if (name === 'deepseek' && DEEPSEEK_API_KEY) return { provider: 'deepseek', baseUrl: DEEPSEEK_BASE_URL, apiKey: DEEPSEEK_API_KEY, model: DEEPSEEK_MODEL };
@@ -744,7 +953,8 @@ app.get('/api/ai/diagnostic', async (req: Request, res: Response) => {
 });
 
 app.get('/api/memory/status', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  const email = authed?.email || ''; // never trust ?email= for another learner's counts
   const client = getServiceSupabaseClient();
   if (!client || !email) return res.json({ enabled: voyageConfigured(), personal: 0, regional: 0 });
   try {
@@ -761,30 +971,28 @@ app.get('/api/memory/status', async (req: Request, res: Response) => {
 });
 
 app.get('/api/health', (req: Request, res: Response) => {
-  res.json({
-    status: 'online',
-    app: 'MyTutorZA Backend Engine',
-    groqConfigured: !!GROQ_API_KEY,
-    groqModel: GROQ_MODEL,
-    supabaseConfigured: !!(supabaseServerUrl && supabaseServerAnonKey),
-    upstashConfigured: !!(UPSTASH_URL && UPSTASH_TOKEN),
-    curriculumDb: 'US state standards / AP Â· UK nation curricula / ZA CAPS vault (fallback)',
-    webSearchConfigured: webSearchConfigured(),
-    deepseekConfigured: !!DEEPSEEK_API_KEY,
-    grokConfigured: !!GROK_API_KEY,
-    voyageConfigured: voyageConfigured(),
-    buildId: BUILD_ID,
-  });
+  // Minimal public liveness probe — no provider/model/config recon for strangers.
+  // Full diagnostics remain available to the owner via the ops token below.
+  if (isOpsRequest(req)) {
+    return res.json({
+      status: 'online',
+      app: 'MyTutorZA Backend Engine',
+      groqConfigured: !!GROQ_API_KEY,
+      deepseekConfigured: !!DEEPSEEK_API_KEY,
+      grokConfigured: !!GROK_API_KEY,
+      supabaseConfigured: !!(supabaseServerUrl && supabaseServerAnonKey),
+      upstashConfigured: !!(UPSTASH_URL && UPSTASH_TOKEN),
+      webSearchConfigured: webSearchConfigured(),
+      voyageConfigured: voyageConfigured(),
+      buildId: BUILD_ID,
+    });
+  }
+  res.json({ status: 'online', buildId: BUILD_ID });
 });
 
 app.get('/api/supabase/status', (req: Request, res: Response) => {
   res.json({
     configured: !!(supabaseServerUrl && supabaseServerAnonKey),
-    url: supabaseServerUrl
-      ? supabaseServerUrl.replace(/^(https:\/\/[^.]+).*/, '$1.supabase.co')
-      : null,
-    hasAnonKey: !!supabaseServerAnonKey,
-    hasJwtSecret: !!supabaseServerJwt,
     rlsReady: true,
   });
 });
@@ -1630,7 +1838,9 @@ app.post('/api/tutoring/source/ingest', async (req: Request, res: Response) => {
 // SESSION URLS — owner-only single-session load for deep links
 // ---------------------------------------------------------------------
 app.get('/api/tutoring/sessions/:id', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
   const id = String(req.params.id || '').trim();
   const client = getServiceSupabaseClient();
   if (!client || !email || !id) return res.status(400).json({ error: 'email and id are required' });
@@ -1652,7 +1862,9 @@ app.get('/api/tutoring/sessions/:id', async (req: Request, res: Response) => {
 });
 
 app.get('/api/study/sessions/:id', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
   const id = String(req.params.id || '').trim();
   const client = getServiceSupabaseClient();
   if (!client || !email || !id) return res.status(400).json({ error: 'email and id are required' });
@@ -1677,7 +1889,10 @@ app.get('/api/study/sessions/:id', async (req: Request, res: Response) => {
 // WATCH HISTORY — one row per session, newest view first
 // ---------------------------------------------------------------------
 app.post('/api/session-views', async (req: Request, res: Response) => {
-  const email = String(req.body?.email || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String(req.body?.email || '').trim().toLowerCase();
+  if (authed && req.body) req.body.email = authed.email;
   const sessionId = String(req.body?.sessionId || '').trim();
   const sessionType = String(req.body?.sessionType || 'tutoring').trim();
   const client = getServiceSupabaseClient();
@@ -1706,7 +1921,9 @@ app.post('/api/session-views', async (req: Request, res: Response) => {
 });
 
 app.get('/api/session-views', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
   const client = getServiceSupabaseClient();
   if (!client || !email) return res.json({ views: [] });
@@ -1746,7 +1963,9 @@ app.get('/api/public-profile/:id', async (req: Request, res: Response) => {
 // TUTORING SESSIONS — list (most recent first) for the session picker
 // ---------------------------------------------------------------------
 app.get('/api/tutoring/sessions', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
   const modeFilter = String((req.query.mode as string) || '').trim().toLowerCase();
   const subjectFilter = String((req.query.subject as string) || '').trim();
   const client = getServiceSupabaseClient();
@@ -1807,7 +2026,9 @@ app.get('/api/tutoring/sessions', async (req: Request, res: Response) => {
 // DOCUMENT LIBRARY — list / delete a learner's ingested documents
 // ---------------------------------------------------------------------
 app.get('/api/documents', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
   const subject = String((req.query.subject as string) || '').trim();
   const grade = String((req.query.grade as string) || '').trim();
   const client = getServiceSupabaseClient();
@@ -1843,7 +2064,9 @@ app.get('/api/documents', async (req: Request, res: Response) => {
 });
 
 app.delete('/api/documents/:id', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || req.body?.email || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || req.body?.email || '').trim().toLowerCase();
   const id = String(req.params.id || '').trim();
   const client = getServiceSupabaseClient();
   if (!client || !email || !id) return res.status(400).json({ error: 'email and id are required' });
@@ -1963,7 +2186,10 @@ Return valid JSON only:
 });
 
 app.post('/api/documents/progress', async (req: Request, res: Response) => {
-  const email = String(req.body?.email || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String(req.body?.email || '').trim().toLowerCase();
+  if (authed && req.body) req.body.email = authed.email;
   const documentId = String(req.body?.documentId || '').trim();
   const sectionTitle = String(req.body?.sectionTitle || '').trim();
   const status = String(req.body?.status || 'completed').trim();
@@ -1996,7 +2222,9 @@ app.post('/api/documents/progress', async (req: Request, res: Response) => {
 });
 
 app.get('/api/documents/progress', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
   const documentId = String((req.query.documentId as string) || '').trim();
   const client = getServiceSupabaseClient();
   if (!client || !email) return res.json({ progress: [] });
@@ -2033,11 +2261,19 @@ app.get('/api/documents/chunk-status', async (req: Request, res: Response) => {
   const documentId = String((req.query.documentId as string) || '').trim();
   const client = getServiceSupabaseClient();
   if (!client || !documentId) return res.json({ ready: false, chunks: 0 });
+  const authedChunks = await getAuthedUser(req);
+  if (!authedChunks && AUTH_ENFORCED && subscriptionsConfigured()) return res.json({ ready: false, chunks: 0 });
   try {
-    const { count, error } = await client
+    let chunkQuery = client
       .from('document_chunks')
       .select('id', { count: 'exact', head: true })
       .eq('document_id', documentId);
+    if (authedChunks) {
+      const ownerProfile = await findProfileByEmail(client, authedChunks.email);
+      if (!ownerProfile?.id) return res.json({ ready: false, chunks: 0 });
+      chunkQuery = chunkQuery.eq('user_id', ownerProfile.id);
+    }
+    const { count, error } = await chunkQuery;
     if (error) return res.json({ ready: false, chunks: 0 });
     return res.json({ ready: (count || 0) > 0, chunks: count || 0 });
   } catch {
@@ -2086,7 +2322,11 @@ app.post('/api/documents/ingest', async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------
 app.get('/api/ai/usage', async (req: Request, res: Response) => {
   try {
-    const email = String((req.query.email as string) || '').trim().toLowerCase();
+    const authed = await getAuthedUser(req);
+    if (!authed && AUTH_ENFORCED && subscriptionsConfigured()) {
+      return res.status(401).json({ success: false, error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+    }
+    const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
     const agent = String((req.query.agent as string) || '').trim().toLowerCase();
     const summary = await getAiUsageSummary(email, agent || undefined);
     const quota = await getAiQuota(email);
@@ -2649,12 +2889,24 @@ Do not include markdown code fences if responseMimeType is json.
 
 app.get('/api/spark-notes', async (req: Request, res: Response) => {
   try {
-    const supabase = getSupabaseServerClient(req);
+    const authed = await getAuthedUser(req);
+    if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+    }
+    const supabase = getServiceSupabaseClient() || getSupabaseServerClient(req);
     if (!supabase) {
       return res.json({ sparkNotes: [], source: 'offline' });
     }
+    // Owner-scoped: only the signed-in learner's own notes, never everyone's.
+    let ownerId: string | null = null;
+    if (authed) {
+      const ownerProfile = await findProfileByEmail(supabase, authed.email);
+      ownerId = ownerProfile?.id || null;
+      if (!ownerId) return res.json({ sparkNotes: [], source: 'supabase' });
+    }
     const subject = req.query.subject as string | undefined;
     let query = supabase.from('spark_notes').select('*').order('created_at', { ascending: false });
+    if (ownerId) query = query.eq('user_id', ownerId);
     if (subject) {
       query = query.ilike('subject', `%${subject}%`);
     }
@@ -2694,7 +2946,11 @@ app.post('/api/spark-notes/sync', async (req: Request, res: Response) => {
     if (!note || !note.title) {
       return res.status(400).json({ error: 'Valid spark note required' });
     }
-    const supabase = getSupabaseServerClient(req);
+    const authed = await getAuthedUser(req);
+    if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+    }
+    const supabase = getServiceSupabaseClient() || getSupabaseServerClient(req);
     if (!supabase) {
       return res.json({
         success: true,
@@ -2702,10 +2958,19 @@ app.post('/api/spark-notes/sync', async (req: Request, res: Response) => {
         message: 'Server Supabase credentials not set, stored in local vault',
       });
     }
+    let ownerId: string | null = null;
+    if (authed) {
+      const ownerProfile = await findProfileByEmail(supabase, authed.email);
+      ownerId = ownerProfile?.id || null;
+      if (!ownerId) {
+        return res.json({ success: false, synced: false, error: 'Learner profile not found' });
+      }
+    }
     const { data, error } = await supabase
       .from('spark_notes')
       .insert([
         {
+          user_id: ownerId,
           subject: note.subject,
           grade: note.grade,
           topic: note.topic,
@@ -2737,11 +3002,21 @@ app.post('/api/spark-notes/sync', async (req: Request, res: Response) => {
 app.delete('/api/spark-notes/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const supabase = getSupabaseServerClient(req);
+    const authed = await getAuthedUser(req);
+    if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+    }
+    const supabase = getServiceSupabaseClient() || getSupabaseServerClient(req);
     if (!supabase) {
       return res.json({ success: true });
     }
-    const { error } = await supabase.from('spark_notes').delete().eq('id', id);
+    let deleteQuery = supabase.from('spark_notes').delete().eq('id', id);
+    if (authed) {
+      const ownerProfile = await findProfileByEmail(supabase, authed.email);
+      if (!ownerProfile?.id) return res.json({ success: true });
+      deleteQuery = deleteQuery.eq('user_id', ownerProfile.id);
+    }
+    const { error } = await deleteQuery;
     if (error) {
       return res.status(400).json({ error: error.message });
     }
@@ -3827,7 +4102,9 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
  * Returns recent study sessions (including quiz progress) for the learner.
  */
 app.get('/api/study/sessions', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
   const subject = String((req.query.subject as string) || '').trim();
   if (!email) return res.status(400).json({ error: 'email required' });
 
@@ -3860,8 +4137,11 @@ app.get('/api/study/sessions', async (req: Request, res: Response) => {
  * the AI pack is generated.
  */
 app.post('/api/study/sessions', async (req: Request, res: Response) => {
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
   const body = req.body || {};
-  const email = String(body.email || '').trim().toLowerCase();
+  const email = authed?.email || String(body.email || '').trim().toLowerCase();
+  if (authed) body.email = authed.email;
   const topic = String(body.topic || '').trim();
   if (!email || !topic || !body.subject || !body.grade) {
     return res.status(400).json({ error: 'email, subject, grade and topic are required' });
@@ -3891,8 +4171,10 @@ app.post('/api/study/sessions', async (req: Request, res: Response) => {
  */
 app.post('/api/study/sessions/:id/progress', async (req: Request, res: Response) => {
   const sessionId = String(req.params.id || '').trim();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
   const body = req.body || {};
-  const email = String(body.email || '').trim().toLowerCase();
+  const email = authed?.email || String(body.email || '').trim().toLowerCase();
   const quizProgress = body.quizProgress || {};
   if (!sessionId || !email) return res.status(400).json({ error: 'session id and email are required' });
 
@@ -5036,8 +5318,18 @@ app.post('/api/exam/submit', async (req: Request, res: Response) => {
 // 4. USER FEEDBACK / CONTACT US
 // ---------------------------------------------------------------------
 app.post('/api/feedback', async (req: Request, res: Response) => {
-  const { name, email, subject, message, grade } = req.body;
-  console.log(`Feedback received from ${name} (${email}): [${grade}] ${subject} - ${message}`);
+  const stripHeaderChars = (v: any, max: number) =>
+    String(v || '').replace(/[\r\n]+/g, ' ').trim().slice(0, max);
+  const name = stripHeaderChars(req.body?.name, 100);
+  const email = stripHeaderChars(req.body?.email, 254).toLowerCase();
+  const subject = stripHeaderChars(req.body?.subject, 200) || 'General feedback';
+  const grade = stripHeaderChars(req.body?.grade, 30);
+  const message = String(req.body?.message || '').slice(0, 5000);
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || !message.trim()) {
+    return res.status(400).json({ success: false, error: 'A valid email and message are required.' });
+  }
+  const escapeHtml = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   const recipient = process.env.SMTP_USER || 'lexiparcio@gmail.com';
   try {
@@ -5046,7 +5338,7 @@ app.post('/api/feedback', async (req: Request, res: Response) => {
         to: recipient,
         subject: `[MyTutorZA Contact] ${subject || 'General feedback'} — ${name}`,
         text: `From: ${name} <${email}>\nGrade: ${grade || 'n/a'}\nSubject: ${subject}\n\n${message}`,
-        html: `<p><strong>From:</strong> ${name} &lt;${email}&gt;</p><p><strong>Grade:</strong> ${grade || 'n/a'}</p><p><strong>Subject:</strong> ${subject}</p><hr/><p>${String(message).replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p>`,
+        html: `<p><strong>From:</strong> ${escapeHtml(name)} &lt;${escapeHtml(email)}&gt;</p><p><strong>Grade:</strong> ${escapeHtml(grade || 'n/a')}</p><p><strong>Subject:</strong> ${escapeHtml(subject)}</p><hr/><p>${escapeHtml(message).replace(/\n/g, '<br/>')}</p>`,
       });
     }
   } catch (err: any) {
@@ -5072,6 +5364,7 @@ app.post('/api/feedback', async (req: Request, res: Response) => {
 
 // ---------------------------------------------------------------------
 app.post('/api/caps/ingest', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const client = getServiceSupabaseClient() || getSupabaseServerClient(req);
   try {
     const result = await buildCapsVaultIndex();
@@ -5136,7 +5429,11 @@ app.post('/api/billing/checkout', (req: Request, res: Response) => {
 // REFERRALS (30 paid first-month signups = 1 free month for the referrer)
 // ---------------------------------------------------------------------
 app.post('/api/referrals/me', async (req: Request, res: Response) => {
-  const email = String(req.body?.email || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured()) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  }
+  const email = authed?.email || String(req.body?.email || '').trim().toLowerCase();
   if (!email) return res.status(400).json({ error: 'email required' });
   const client = getServiceSupabaseClient();
   if (!client) return res.json({ code: null, uses: 0, threshold: 30, granted: false, configured: false });
@@ -5271,6 +5568,9 @@ function verifyPaddleSignature(rawBody: string, signatureHeader: string): boolea
     const ts = parts.ts;
     const h1 = parts.h1;
     if (!ts || !h1) return false;
+    // Replay window: reject signatures older than 5 minutes (Paddle sends ts in seconds).
+    const tsNum = Number(ts);
+    if (!Number.isFinite(tsNum) || Math.abs(Date.now() / 1000 - tsNum) > 300) return false;
     const payload = `${ts}:${rawBody}`;
     const digest = createHmac('sha256', PADDLE_WEBHOOK_SECRET).update(payload).digest('hex');
     const a = Buffer.from(digest, 'hex');
@@ -5572,16 +5872,49 @@ async function latestSubscriptionFor(client: any, profileId: string) {
 }
 
 /** Returns true when the request has already been rejected with a 402. */
-async function rejectWithoutAgentAccess(req: Request, res: Response, agent?: string): Promise<boolean> {
-  const email = String(req.body?.email || req.body?.userEmail || '').trim().toLowerCase();
+async function rejectWithoutAgentAccess(
+  req: Request,
+  res: Response,
+  agent?: string,
+  options?: { skipTrialBump?: boolean },
+): Promise<boolean> {
+  // Server-to-self batch calls carry the ops token (admin/run, batch routes).
+  if (isOpsRequest(req)) return false;
+
   const enforced = subscriptionsConfigured();
   const client = getServiceSupabaseClient();
 
   // Never brick the app before billing is live or when persistence is missing.
-  if (!enforced || !client || !email) return false;
+  if (!enforced || !client) return false;
+
+  // Identity comes from the verified Supabase session, never the claimed email.
+  const authed = await getAuthedUser(req);
+  if (!authed) {
+    if (AUTH_ENFORCED) {
+      res.status(401).json({
+        error: 'Authentication required. Please sign in again.',
+        code: 'AUTH_REQUIRED',
+      });
+      return true;
+    }
+    if (!String(req.body?.email || req.body?.userEmail || '').trim()) return false;
+  }
+  const email = authed?.email || String(req.body?.email || req.body?.userEmail || '').trim().toLowerCase();
+  if (authed && req.body && typeof req.body === 'object') req.body.email = authed.email;
 
   const profile = await findProfileByEmail(client, email);
-  if (!profile) return false;
+  if (!profile) {
+    // Fail closed: an unknown email gets no AI. (Onboarding creates the
+    // profile row before any agent is reachable in the UI.)
+    if (AUTH_ENFORCED) {
+      res.status(403).json({
+        error: 'Your learner profile could not be found. Please finish sign-up, then try again.',
+        code: 'PROFILE_REQUIRED',
+      });
+      return true;
+    }
+    return false;
+  }
 
   // The named admin account is never metered, gated or charged.
   if (isAdminProfile(profile)) return false;
@@ -5615,7 +5948,7 @@ async function rejectWithoutAgentAccess(req: Request, res: Response, agent?: str
         });
         return true;
       }
-      void bumpTrialUsage(email, agent as string, 'user');
+      if (!options?.skipTrialBump) void bumpTrialUsage(email, agent as string, 'user');
     }
     return false;
   }
@@ -5629,8 +5962,12 @@ async function rejectWithoutAgentAccess(req: Request, res: Response, agent?: str
 }
 
 app.get('/api/billing/status', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
-  const id = String((req.query.id as string) || '').trim();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured() && getServiceSupabaseClient()) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  }
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
+  const id = authed ? '' : String((req.query.id as string) || '').trim();
   const configured = subscriptionsConfigured();
   const client = getServiceSupabaseClient();
 
@@ -5710,9 +6047,30 @@ app.post('/api/billing/paypal/create-subscription', async (req: Request, res: Re
       const profile = await findProfileByEmail(client, email);
       profileId = profile?.id || '';
     }
-    if (!profileId && typeof userId === 'string' && /^[0-9a-f-]{36}$/i.test(userId)) {
+    // Never accept a caller-supplied user id as the billing binding when a
+    // profile lookup is possible — custom_id must come from our own records.
+    if (!profileId && !client && typeof userId === 'string' && /^[0-9a-f-]{36}$/i.test(userId)) {
       profileId = userId;
     }
+
+    // Only ever send learners back to our own origin after PayPal approval
+    // (blocks open-redirect/phishing via forged return/cancel URLs).
+    const ownOrigin = (() => {
+      for (const candidate of [process.env.APP_URL || '', `${req.protocol}://${req.get('host') || ''}`]) {
+        try {
+          const u = new URL(candidate);
+          if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin;
+        } catch { /* try next */ }
+      }
+      return '';
+    })();
+    const safeCallback = (raw: any, fallbackPath: string) => {
+      try {
+        const u = new URL(String(raw || ''));
+        if (ownOrigin && u.origin === ownOrigin) return u.toString();
+      } catch { /* fall through */ }
+      return `${ownOrigin || process.env.APP_URL || ''}${fallbackPath}`;
+    };
 
     const token = await paypalAccessToken();
     const r = await fetch(`${PAYPAL_BASE}/v1/billing/subscriptions`, {
@@ -5724,8 +6082,8 @@ app.post('/api/billing/paypal/create-subscription', async (req: Request, res: Re
         application_context: {
           brand_name: 'MyTutorZA',
           user_action: 'SUBSCRIBE_NOW',
-          return_url: returnUrl || `${process.env.APP_URL || ''}/?paypal=success`,
-          cancel_url: cancelUrl || `${process.env.APP_URL || ''}/?paypal=cancel`,
+          return_url: safeCallback(returnUrl, '/?paypal=success'),
+          cancel_url: safeCallback(cancelUrl, '/?paypal=cancel'),
         },
       }),
     });
@@ -5765,24 +6123,43 @@ app.post('/api/billing/paypal/confirm', async (req: Request, res: Response) => {
     const client = getServiceSupabaseClient();
     let profile: any = null;
 
+    // Plan allowlist: only our configured PayPal plans may ever grant access.
+    const knownPlanIds = Object.values(PAYPAL_PLANS).map((p) => p.planId).filter(Boolean);
+    if (knownPlanIds.length && j.plan_id && !knownPlanIds.includes(String(j.plan_id))) {
+      return res.status(400).json({ success: false, error: 'Unknown PayPal plan', code: 'UNKNOWN_PLAN' });
+    }
+
+    // Identity: verified session email first, then the server-set custom_id,
+    // then the claimed email (Buttons flow carries no custom_id).
+    const authed = await getAuthedUser(req);
+    const effectiveEmail = authed?.email || email;
+
     if (client) {
-      if (email) profile = await findProfileByEmail(client, email);
-      if (!profile && j.custom_id) {
+      let customProfile: any = null;
+      if (j.custom_id) {
         const { data } = await client.from('student_profiles').select('*').eq('id', j.custom_id).maybeSingle();
-        profile = data || null;
+        customProfile = data || null;
       }
+      const emailProfile = effectiveEmail ? await findProfileByEmail(client, effectiveEmail) : null;
+      if (customProfile && emailProfile && String(customProfile.id) !== String(emailProfile.id)) {
+        return res.status(409).json({ success: false, error: 'This subscription belongs to a different account.', code: 'BILLING_BINDING_MISMATCH' });
+      }
+      profile = customProfile || emailProfile;
 
       // Detect first-time-active transition to credit the referrer.
       const { data: prior } = await client
         .from('subscriptions')
-        .select('status')
+        .select('status,user_id')
         .eq('provider_subscription_id', subscriptionId)
         .maybeSingle();
+      if (prior?.user_id && profile?.id && String(prior.user_id) !== String(profile.id)) {
+        return res.status(409).json({ success: false, error: 'This subscription is already linked to another account.', code: 'SUBSCRIPTION_ALREADY_LINKED' });
+      }
       const wasActive = String(prior?.status || '').toLowerCase() === 'active';
 
       await client.from('subscriptions').upsert(
         {
-          user_id: profile?.id || j.custom_id || null,
+          user_id: profile?.id || j.custom_id || prior?.user_id || null,
           provider: 'paypal',
           provider_subscription_id: subscriptionId,
           plan_id: j.plan_id || null,
@@ -5862,14 +6239,17 @@ app.post('/api/billing/paypal/webhook', async (req: Request, res: Response) => {
       // Detect first-time-active transition to credit the referrer.
       const { data: prior } = await supa
         .from('subscriptions')
-        .select('status')
+        .select('status,user_id')
         .eq('provider_subscription_id', subId)
         .maybeSingle();
       const wasActive = String(prior?.status || '').toLowerCase() === 'active';
+      // Preserve an existing account link when the event carries no custom_id
+      // (SDK Buttons flow) instead of wiping it to null.
+      const linkUid = uid || prior?.user_id || null;
 
       await supa.from('subscriptions').upsert(
         {
-          user_id: uid || null,
+          user_id: linkUid,
           provider: 'paypal',
           provider_subscription_id: subId,
           plan_id: resource.plan_id || null,
@@ -5879,16 +6259,16 @@ app.post('/api/billing/paypal/webhook', async (req: Request, res: Response) => {
         },
         { onConflict: 'provider_subscription_id' }
       );
-      if (uid && status) {
+      if (linkUid && status) {
         await supa
           .from('student_profiles')
           .update({ subscription_status: status })
-          .eq('id', uid);
+          .eq('id', linkUid);
       }
 
       const statusNow = String(status).toLowerCase();
-      if (uid && statusNow === 'active' && !wasActive) {
-        await maybeCreditReferral(supa, uid);
+      if (linkUid && statusNow === 'active' && !wasActive) {
+        await maybeCreditReferral(supa, linkUid);
       }
     } catch (e: any) {
       console.error('Webhook DB upsert failed:', e?.message || e);
@@ -5906,6 +6286,7 @@ app.get('/api/billing/paddle/config', (_req: Request, res: Response) => {
     provider: 'paddle',
     environment: PADDLE_ENV,
     clientToken: PADDLE_CLIENT_TOKEN,
+    webhookSecretConfigured: Boolean(PADDLE_WEBHOOK_SECRET),
     prices: PADDLE_PUBLIC_PRICES,
   });
 });
@@ -5918,8 +6299,8 @@ app.get('/api/billing/paddle/config', (_req: Request, res: Response) => {
  */
 app.post('/api/billing/paddle/reconcile', async (req: Request, res: Response) => {
   const secret = String(process.env.CRON_SECRET || '').trim();
-  const provided = String(req.headers['x-cron-secret'] || req.query.key || '').trim();
-  if (!secret || provided !== secret) {
+  const provided = String(req.headers['x-cron-secret'] || '').trim();
+  if (!secret || !secretsMatch(provided, secret)) {
     return res.status(403).json({ success: false, error: 'Forbidden' });
   }
   if (!PADDLE_API_KEY) {
@@ -6006,12 +6387,28 @@ app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
         profile = await findProfileByEmail(client, String(custom.email).toLowerCase());
       }
 
+      // Binding integrity: the Paddle-side custom_data (fetched server-side)
+      // is authoritative. If it contradicts the resolved profile, refuse —
+      // this stops subscription/referral hijacking via tampered checkout data.
+      const customEmail = String(custom?.email || '').trim().toLowerCase();
+      if (profile && customEmail && String(profile.email || '').toLowerCase() !== customEmail) {
+        return res.status(409).json({ success: false, error: 'Checkout email does not match this account.', code: 'BILLING_BINDING_MISMATCH' });
+      }
+      if (profile && custom?.userId && String(profile.id) !== String(custom.userId)) {
+        return res.status(409).json({ success: false, error: 'Checkout account does not match this account.', code: 'BILLING_BINDING_MISMATCH' });
+      }
+
       const providerSubId = subscriptionId || `paddle-tx-${transactionId}`;
       const { data: prior } = await client
         .from('subscriptions')
-        .select('status')
+        .select('status,user_id')
         .eq('provider_subscription_id', providerSubId)
         .maybeSingle();
+      // A provider subscription already linked to a different learner can
+      // never be re-linked (no stealing/replaying subscription ids).
+      if (prior?.user_id && profile?.id && String(prior.user_id) !== String(profile.id)) {
+        return res.status(409).json({ success: false, error: 'This subscription is already linked to another account.', code: 'SUBSCRIPTION_ALREADY_LINKED' });
+      }
       const wasActive = String(prior?.status || '').toLowerCase() === 'active';
       const mappedStatus = status === 'completed' || status === 'paid' || status === 'active' ? 'active' : status || 'pending';
 
@@ -6027,7 +6424,7 @@ app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
 
       await client.from('subscriptions').upsert(
         {
-          user_id: profile?.id || custom?.userId || null,
+          user_id: profile?.id || custom?.userId || prior?.user_id || null,
           provider: 'paddle',
           provider_subscription_id: providerSubId,
           plan_id: priceId,
@@ -6071,9 +6468,13 @@ app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
 app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
   const rawBody = (req as any).rawBody || JSON.stringify(req.body || {});
   const signature = String(req.headers['paddle-signature'] || '');
-  if (PADDLE_WEBHOOK_SECRET) {
-    const ok = verifyPaddleSignature(rawBody, signature);
-    if (!ok) return res.status(400).json({ error: 'Invalid Paddle signature' });
+  // FAIL CLOSED: without the webhook secret we cannot trust any event, so
+  // subscription state is never mutated. Set PADDLE_WEBHOOK_SECRET on the server.
+  if (!PADDLE_WEBHOOK_SECRET) {
+    return res.status(503).json({ error: 'Webhook secret not configured' });
+  }
+  if (!verifyPaddleSignature(rawBody, signature)) {
+    return res.status(400).json({ error: 'Invalid Paddle signature' });
   }
 
   const event = req.body || {};
@@ -6098,15 +6499,40 @@ app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
     try {
       const { data: prior } = await supa
         .from('subscriptions')
-        .select('status')
+        .select('status,user_id')
         .eq('provider_subscription_id', subscriptionId)
         .maybeSingle();
       priorStatus = prior?.status ? String(prior.status).toLowerCase() : null;
       const wasActive = priorStatus === 'active';
 
+      // Binding integrity: never let checkout custom_data point a paid
+      // subscription at an account whose email contradicts the payer email.
+      // Preserve any existing link when the event carries no user id.
+      let effectiveUid: string | null = uid ? String(uid) : prior?.user_id ? String(prior.user_id) : null;
+      if (effectiveUid) {
+        const { data: uidProfile } = await supa
+          .from('student_profiles')
+          .select('id,email')
+          .eq('id', effectiveUid)
+          .maybeSingle();
+        const customEmail = String(custom?.email || '').trim().toLowerCase();
+        if (uidProfile && customEmail && String(uidProfile.email || '').toLowerCase() !== customEmail) {
+          console.warn('Paddle webhook: custom_data email mismatch — event ignored for binding.');
+          return res.json({ received: true, ignored: 'binding_mismatch' });
+        }
+        if (prior?.user_id && String(prior.user_id) !== effectiveUid) {
+          console.warn('Paddle webhook: subscription already linked to another account — link preserved.');
+          effectiveUid = String(prior.user_id);
+        }
+      } else if (String(custom?.email || '').trim()) {
+        const byEmail = await findProfileByEmail(supa, String(custom.email).trim().toLowerCase());
+        effectiveUid = byEmail?.id || null;
+      }
+      const linkUid = effectiveUid;
+
       await supa.from('subscriptions').upsert(
         {
-          user_id: uid,
+          user_id: linkUid,
           provider: 'paddle',
           provider_subscription_id: subscriptionId,
           plan_id: priceId,
@@ -6117,11 +6543,11 @@ app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
         { onConflict: 'provider_subscription_id' },
       );
 
-      if (uid && mappedStatus) {
-        await supa.from('student_profiles').update({ subscription_status: mappedStatus }).eq('id', uid);
+      if (linkUid && mappedStatus) {
+        await supa.from('student_profiles').update({ subscription_status: mappedStatus }).eq('id', linkUid);
       }
-      if (uid && mappedStatus === 'active' && !wasActive) {
-        await maybeCreditReferral(supa, uid);
+      if (linkUid && mappedStatus === 'active' && !wasActive) {
+        await maybeCreditReferral(supa, linkUid);
       }
     } catch (e: any) {
       console.error('Paddle webhook DB upsert failed:', e?.message || e);
@@ -6151,6 +6577,7 @@ app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
 
 // ---------------------------------------------------------------------
 app.post('/api/termtests/generate', async (req: Request, res: Response) => {
+  if (await rejectWithoutAgentAccess(req, res, 'exam')) return;
   const { subject, grade, term, examType, durationMinutes, country, state, nation } = req.body || {};
   const sub = subject || 'Mathematics';
   const grd = grade || 'Grade 12';
@@ -6283,6 +6710,7 @@ app.get('/api/termtests', async (req: Request, res: Response) => {
 // BATCH CONTENT GENERATION (async-friendly; call in chunks)
 // ---------------------------------------------------------------------
 app.get('/api/admin/run', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const limit = Number(req.query.limit || 3);
   try {
     const index = await buildCapsVaultIndex();
@@ -6299,7 +6727,7 @@ app.get('/api/admin/run', async (req: Request, res: Response) => {
       try {
         const r = await fetch(`http://localhost:${port}/api/termtests/generate`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-ops-token': String(process.env.OPS_TOKEN || '') },
           body: JSON.stringify({
             subject: c.subject,
             grade: c.grade,
@@ -6321,6 +6749,7 @@ app.get('/api/admin/run', async (req: Request, res: Response) => {
 });
 
 app.post('/api/batch/generate-all', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const { subjects, grades, terms, exams } = req.body || {};
   const subjectList =
     Array.isArray(subjects) && subjects.length ? subjects : ['Mathematics (Pure)'];
@@ -6343,7 +6772,7 @@ app.post('/api/batch/generate-all', async (req: Request, res: Response) => {
           try {
             const r = await fetch(`http://localhost:${port}/api/termtests/generate`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'x-ops-token': String(process.env.OPS_TOKEN || '') },
               body: JSON.stringify({
                 subject,
                 grade,
@@ -6383,6 +6812,7 @@ app.post('/api/batch/generate-all', async (req: Request, res: Response) => {
 // AUTO-NOTES BATCH (one chapter/term per call, respecting model limits)
 // ---------------------------------------------------------------------
 app.post('/api/notes/batch-generate', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const { subject, grade, terms, country, state, nation } = req.body || {};
   const sub = subject || 'Mathematics';
   const grd = grade || 'Grade 12';
@@ -6403,7 +6833,7 @@ app.post('/api/notes/batch-generate', async (req: Request, res: Response) => {
       });
       const r = await fetch(`http://localhost:${port}/api/notes/generate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-ops-token': String(process.env.OPS_TOKEN || '') },
         body: JSON.stringify({
           subject: sub,
           grade: grd,
@@ -6431,6 +6861,7 @@ app.post('/api/notes/batch-generate', async (req: Request, res: Response) => {
 // CHUNKED NOTES GENERATION (one chapter/section at a time)
 // ---------------------------------------------------------------------
 app.post('/api/notes/generate', async (req: Request, res: Response) => {
+  if (await rejectWithoutAgentAccess(req, res)) return;
   const { subject, grade, term, chapter, section, text, sourceFile, country, state, nation } = req.body || {};
   if (!subject || !grade || !term || !chapter) {
     return res.status(400).json({ error: 'subject, grade, term, chapter required' });
@@ -6593,7 +7024,8 @@ async function persistProfileBundle(
   client: any,
   profileInput: any,
   firmamentProfile: any,
-  answers: any
+  answers: any,
+  authUserId?: string | null
 ): Promise<{ profileId: string | null; profileError?: string; firmamentSaved: boolean }> {
   const safeProfile = profileInput || {};
   const email = String(safeProfile.email || '').trim().toLowerCase();
@@ -6623,6 +7055,13 @@ async function persistProfileBundle(
 
   if (referralCode) {
     profileFields.referral_code = referralCode;
+  }
+
+  // Bind the row to the verified Supabase Auth user so RLS own-row policies
+  // (auth.uid() = user_id) can scope direct client access. Never overwritten
+  // with a caller-claimed id.
+  if (authUserId) {
+    profileFields.user_id = authUserId;
   }
 
   let profileId: string | null = null;
@@ -6700,11 +7139,16 @@ app.post('/api/profile/sync', async (req: Request, res: Response) => {
   }
 
   try {
+    const authed = await getAuthedUser(req);
+    if (!authed && AUTH_ENFORCED && subscriptionsConfigured()) {
+      return res.status(401).json({ success: false, synced: false, error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+    }
     const saved = await persistProfileBundle(
       client,
-      profile,
+      authed ? { ...profile, email: authed.email } : profile,
       firmamentProfile,
-      answers || firmamentProfile?.rawAnswers
+      answers || firmamentProfile?.rawAnswers,
+      authed?.id || null
     );
     if (!saved.profileId) {
       return res.json({
@@ -6744,7 +7188,12 @@ app.post('/api/profile/get', async (req: Request, res: Response) => {
     body.firmament || body.firmamentProfile || body.profile?.firmament || null;
   const answers =
     body.answers || body.onboardingAnswers || firmamentProfile?.rawAnswers || {};
-  const email = String(body.email || profileInput.email || '').trim().toLowerCase();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured()) {
+    return res.status(401).json({ success: false, error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  }
+  const claimedEmail = String(body.email || profileInput.email || '').trim().toLowerCase();
+  const email = authed?.email || claimedEmail;
 
   if (!email) {
     return res.status(400).json({ success: false, error: 'email required' });
@@ -6766,7 +7215,8 @@ app.post('/api/profile/get', async (req: Request, res: Response) => {
       client,
       { ...profileInput, email },
       firmamentProfile,
-      answers
+      answers,
+      authed?.id || null
     );
 
     if (!saved.profileId) {
@@ -6805,8 +7255,12 @@ app.post('/api/profile/get', async (req: Request, res: Response) => {
  * Returns the stored learner profile and Firmament snapshot.
  */
 app.get('/api/profile/get', async (req: Request, res: Response) => {
-  const email = String((req.query.email as string) || '').trim().toLowerCase();
-  const id = String((req.query.id as string) || '').trim();
+  const authed = await getAuthedUser(req);
+  if (!authed && AUTH_ENFORCED && subscriptionsConfigured()) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in again.', code: 'AUTH_REQUIRED' });
+  }
+  const email = authed?.email || String((req.query.email as string) || '').trim().toLowerCase();
+  const id = authed ? '' : String((req.query.id as string) || '').trim();
   if (!email && !id) return res.status(400).json({ error: 'email or id required' });
 
   const client = getServiceSupabaseClient() || getSupabaseServerClient(req);
@@ -6847,11 +7301,11 @@ app.get('/api/profile/get', async (req: Request, res: Response) => {
 // through the configured SMTP mailbox (e.g. lexiparcio@gmail.com).
 // ---------------------------------------------------------------------
 app.get('/api/auth/mail-status', (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const admin = getServiceSupabaseClient();
   return res.json({
     supabaseAuthAvailable: !!admin,
     smtpConfigured: isMailConfigured(),
-    senderEmail: isMailConfigured() ? process.env.SMTP_FROM || process.env.SMTP_USER : null,
   });
 });
 
@@ -6970,10 +7424,15 @@ app.get('/api/caps/toc', (req: Request, res: Response) => {
 });
 
 app.post('/api/notes/generate-from-pdf-toc', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const { subject, grade, term, pdfFile, maxChapters } = req.body || {};
   if (!subject || !grade || !term || !pdfFile)
     return res.status(400).json({ error: 'subject, grade, term, pdfFile required' });
-  const fullPath = path.resolve(process.cwd(), 'caps_vault', pdfFile);
+  const vaultRoot = path.resolve(process.cwd(), 'caps_vault');
+  const fullPath = path.resolve(vaultRoot, pdfFile);
+  if (!fullPath.startsWith(vaultRoot + path.sep)) {
+    return res.status(400).json({ error: 'Invalid pdfFile' });
+  }
   if (!fs.existsSync(fullPath)) return res.status(404).json({ error: 'PDF not found' });
   const { extractPdfText } = await import('./serverPdfIngestion');
   const fullText = await extractPdfText(fullPath);
@@ -7046,6 +7505,7 @@ app.post('/api/notes/generate-from-pdf-toc', async (req: Request, res: Response)
 });
 
 app.post('/api/notes/batch-from-pdfs-toc', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const { subject, grade, term, maxPdfs, maxChaptersPerPdf } = req.body || {};
   const sub = subject || 'Mathematics (Pure)';
   const grd = grade || 'Grade 12';
@@ -7143,6 +7603,7 @@ function pickPdfs(files: string[], subject: string, grade: string): string[] {
 }
 
 app.post('/api/termtests/debug', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const c = getServiceSupabaseClient();
   if (!c) return res.status(500).json({ error: 'No Supabase client' });
   const info = {
@@ -7178,6 +7639,7 @@ const APIFY_API_TOKEN = process.env.APIFY_API_TOKEN || '';
 const APIFY_ACTOR_ID = process.env.APIFY_ACTOR_ID || 'apify/facebook-posts-scraper';
 
 app.post('/api/marketing/intent-score', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const signals = Array.isArray(req.body?.signals) ? req.body.signals.slice(0, 30) : [];
   const icp = String(req.body?.icp || 'Students/parents in US/UK/ZA looking for affordable AI tutoring, exam prep, homework help, or study support.').slice(0, 1000);
   if (!signals.length) return res.status(400).json({ error: 'signals[] required' });
@@ -7216,6 +7678,7 @@ app.post('/api/marketing/intent-score', async (req: Request, res: Response) => {
 });
 
 app.post('/api/marketing/apify-scout', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   if (!APIFY_API_TOKEN) return res.status(400).json({ error: 'APIFY_API_TOKEN not configured' });
   const actorId = String(req.body?.actorId || APIFY_ACTOR_ID).replace(/\//g, '~');
   const input = (req.body?.input && typeof req.body.input === 'object') ? req.body.input : {};
@@ -7243,8 +7706,8 @@ app.post('/api/marketing/apify-scout', async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------
 app.post('/api/admin/ingest-state-reference', async (req: Request, res: Response) => {
   const secret = String(process.env.CRON_SECRET || '').trim();
-  const provided = String(req.headers['x-cron-secret'] || req.query.secret || '').trim();
-  if (!secret || provided !== secret) return res.status(401).json({ error: 'Unauthorized' });
+  const provided = String(req.headers['x-cron-secret'] || '').trim();
+  if (!secret || !secretsMatch(provided, secret)) return res.status(401).json({ error: 'Unauthorized' });
 
   const dir = path.resolve(process.cwd(), 'us_installments');
   if (!fs.existsSync(dir)) return res.status(400).json({ error: `Folder not found: ${dir}` });
@@ -7325,7 +7788,10 @@ app.post('/api/push/subscribe', async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Push subscription endpoint missing' });
   }
   const key = String(subscription.endpoint);
-  pushSubscriptions.set(key, { subscription, userEmail: req.body?.userEmail || null, createdAt: Date.now() });
+  if (key.length > 2048) return res.status(400).json({ error: 'Push subscription endpoint invalid' });
+  const authed = await getAuthedUser(req);
+  const userEmail = authed?.email || (AUTH_ENFORCED && subscriptionsConfigured() ? null : req.body?.userEmail || null);
+  pushSubscriptions.set(key, { subscription, userEmail, createdAt: Date.now() });
   return res.json({ ok: true, endpoint: key });
 });
 
@@ -7335,11 +7801,13 @@ app.post('/api/push/unsubscribe', async (req: Request, res: Response) => {
   return res.json({ ok: true });
 });
 
-app.get('/api/push/subscriptions', async (_req: Request, res: Response) => {
+app.get('/api/push/subscriptions', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   return res.json({ subscriptions: Array.from(pushSubscriptions.values()) });
 });
 
 app.post('/api/push/send', async (req: Request, res: Response) => {
+  if (rejectUnlessOps(req, res)) return;
   const { title, body, url, userEmail } = req.body || {};
   const payload = JSON.stringify({
     title: String(title || 'MyTutorZA'),

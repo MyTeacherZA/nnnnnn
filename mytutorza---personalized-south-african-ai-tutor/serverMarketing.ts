@@ -10,6 +10,14 @@
  *   (bounded by the versioned Firmament law) -> calendar -> publish -> metrics
  */
 import { Router, Request, Response, NextFunction } from 'express';
+import { timingSafeEqual } from 'crypto';
+
+function secretsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(String(provided || ''));
+  const b = Buffer.from(String(expected || ''));
+  if (!a.length || a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 type AiRunner = (params: any) => Promise<any>;
 
@@ -54,8 +62,8 @@ function isOpsAuthorized(req: Request): boolean {
   const header = cleanToken(req.headers['x-ops-token']);
   const auth = String(req.headers.authorization || '');
   const bearer = auth.toLowerCase().startsWith('bearer ') ? cleanToken(auth.slice(7)) : '';
-  const query = cleanToken((req.query as any)?.token);
-  return [header, bearer, query].some((v) => v && v === token);
+  // Header-only: query-string tokens leak into logs/history — never accepted.
+  return secretsMatch(header, token) || secretsMatch(bearer, token);
 }
 
 function requireOps(req: Request, res: Response, next: NextFunction) {
@@ -1038,8 +1046,8 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
   router.post('/publish-due', async (req: Request, res: Response) => {
     try {
       const secret = cleanToken(env('CRON_SECRET'));
-      const provided = cleanToken(req.headers['x-cron-secret'] || (req.query as any)?.secret);
-      if (!secret || provided !== secret) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+      const provided = cleanToken(req.headers['x-cron-secret']);
+      if (!secret || !secretsMatch(provided, secret)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
 
       const database = sb();
       if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });

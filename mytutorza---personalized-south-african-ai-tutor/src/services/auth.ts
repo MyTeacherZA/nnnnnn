@@ -253,6 +253,49 @@ export async function loginAccount(input: SignInInput): Promise<AuthResult> {
   return { ok: true, account };
 }
 
+// ---------------------------------------------------------------------------
+// Authenticated API transport: wraps window.fetch so every same-origin /api
+// call carries the current Supabase session access token (when signed in).
+// The server derives identity from this token — claimed emails in request
+// bodies are not trusted. Installed once from main.tsx.
+// ---------------------------------------------------------------------------
+let authFetchInstalled = false;
+export function installAuthFetch(): void {
+  if (authFetchInstalled || typeof window === 'undefined') return;
+  authFetchInstalled = true;
+  const original = window.fetch.bind(window);
+  window.fetch = async (input: any, init: any = {}) => {
+    try {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input?.url;
+      const isApi =
+        typeof url === 'string' &&
+        (url.startsWith('/api/') || url.startsWith(`${window.location.origin}/api/`));
+      if (isApi) {
+        const headers = new Headers(
+          init?.headers || (input instanceof Request ? input.headers : undefined),
+        );
+        if (!headers.has('Authorization')) {
+          const client = getSupabaseClient();
+          if (client) {
+            const { data } = await client.auth.getSession();
+            const token = data?.session?.access_token;
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+          }
+        }
+        return original(input, { ...init, headers });
+      }
+    } catch {
+      // Fall through with the original request on any helper failure.
+    }
+    return original(input, init);
+  };
+}
+
 export async function logoutAccount(): Promise<void> {
   const supabase = getSupabaseClient();
   if (supabase) {

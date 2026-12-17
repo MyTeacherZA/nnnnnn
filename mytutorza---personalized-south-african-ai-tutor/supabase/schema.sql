@@ -1,4 +1,6 @@
--- ============================================================================
+-- =============
+
+grant usage on schema public to authenticated;===============================================================
 -- MyTutorZA — Supabase schema
 -- ----------------------------------------------------------------------------
 -- Paste this whole file into:  Supabase Dashboard → SQL Editor → Run
@@ -192,10 +194,11 @@ create index if not exists subscriptions_user_id_idx on public.subscriptions (us
 create index if not exists subscriptions_status_idx on public.subscriptions (status);
 
 -- ============================================================================
--- ROW LEVEL SECURITY
--- The app can run before Supabase Auth is switched on, so `anon` keeps access.
--- Once Supabase Auth is enabled, signed-in users are additionally scoped to
--- their own rows.
+-- ROW LEVEL SECURITY (hardened 2026-12-17 — see supabase/security_hardening.sql)
+-- NO anon access: the anon key is public (shipped in the JS bundle), so any
+-- permissive anon policy exposes every learner row. The server uses the
+-- service-role key (bypasses RLS); signed-in clients are scoped to own rows
+-- via student_profiles.user_id = auth.uid() (stamped by the server on save).
 -- ============================================================================
 alter table public.student_profiles             enable row level security;
 alter table public.firmament_profiles            enable row level security;
@@ -208,92 +211,104 @@ alter table public.subscriptions                 enable row level security;
 
 -- ---- student_profiles ------------------------------------------------------
 drop policy if exists "student_profiles anon access" on public.student_profiles;
-create policy "student_profiles anon access" on public.student_profiles
-  for all to anon using (true) with check (true);
-
 drop policy if exists "student_profiles own rows" on public.student_profiles;
 create policy "student_profiles own rows" on public.student_profiles
   for all to authenticated
-  using (auth.uid() = user_id or user_id is null)
-  with check (auth.uid() = user_id or user_id is null);
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
 -- ---- firmament_profiles ----------------------------------------------------
 drop policy if exists "firmament_profiles anon access" on public.firmament_profiles;
-create policy "firmament_profiles anon access" on public.firmament_profiles
-  for all to anon using (true) with check (true);
-
 drop policy if exists "firmament_profiles own rows" on public.firmament_profiles;
 create policy "firmament_profiles own rows" on public.firmament_profiles
   for all to authenticated
-  using (true) with check (true);
+  using (exists (
+    select 1 from public.student_profiles p
+    where p.id = firmament_profiles.user_id and p.user_id = auth.uid()
+  ))
+  with check (exists (
+    select 1 from public.student_profiles p
+    where p.id = firmament_profiles.user_id and p.user_id = auth.uid()
+  ));
 
 -- ---- firmament_onboarding_answers ------------------------------------------
 drop policy if exists "firmament_answers anon access" on public.firmament_onboarding_answers;
-create policy "firmament_answers anon access" on public.firmament_onboarding_answers
-  for all to anon using (true) with check (true);
-
 drop policy if exists "firmament_answers own rows" on public.firmament_onboarding_answers;
 create policy "firmament_answers own rows" on public.firmament_onboarding_answers
-  for all to authenticated using (true) with check (true);
+  for all to authenticated
+  using (exists (
+    select 1 from public.student_profiles p
+    where p.id = firmament_onboarding_answers.user_id and p.user_id = auth.uid()
+  ))
+  with check (exists (
+    select 1 from public.student_profiles p
+    where p.id = firmament_onboarding_answers.user_id and p.user_id = auth.uid()
+  ));
 
 -- ---- spark_notes -----------------------------------------------------------
 drop policy if exists "spark_notes anon access" on public.spark_notes;
-create policy "spark_notes anon access" on public.spark_notes
-  for all to anon using (true) with check (true);
-
 drop policy if exists "spark_notes own rows" on public.spark_notes;
 create policy "spark_notes own rows" on public.spark_notes
   for all to authenticated
-  using (auth.uid() = user_id or user_id is null)
-  with check (auth.uid() = user_id or user_id is null);
+  using (
+    auth.uid() = user_id
+    or user_id in (select id from public.student_profiles where user_id = auth.uid())
+  )
+  with check (
+    auth.uid() = user_id
+    or user_id in (select id from public.student_profiles where user_id = auth.uid())
+  );
 
 -- ---- study_sessions --------------------------------------------------------
 drop policy if exists "study_sessions anon access" on public.study_sessions;
-create policy "study_sessions anon access" on public.study_sessions
-  for all to anon using (true) with check (true);
-
 drop policy if exists "study_sessions own rows" on public.study_sessions;
 create policy "study_sessions own rows" on public.study_sessions
   for all to authenticated
-  using (auth.uid() = user_id or user_id is null)
-  with check (auth.uid() = user_id or user_id is null);
+  using (
+    auth.uid() = user_id
+    or user_id in (select id from public.student_profiles where user_id = auth.uid())
+  )
+  with check (
+    auth.uid() = user_id
+    or user_id in (select id from public.student_profiles where user_id = auth.uid())
+  );
 
 -- ---- tutoring_sessions -----------------------------------------------------
 drop policy if exists "tutoring_sessions anon access" on public.tutoring_sessions;
-create policy "tutoring_sessions anon access" on public.tutoring_sessions
-  for all to anon using (true) with check (true);
-
 drop policy if exists "tutoring_sessions own rows" on public.tutoring_sessions;
 create policy "tutoring_sessions own rows" on public.tutoring_sessions
   for all to authenticated
-  using (auth.uid() = user_id or user_id is null)
-  with check (auth.uid() = user_id or user_id is null);
+  using (
+    auth.uid() = user_id
+    or user_id in (select id from public.student_profiles where user_id = auth.uid())
+  )
+  with check (
+    auth.uid() = user_id
+    or user_id in (select id from public.student_profiles where user_id = auth.uid())
+  );
 
 -- ---- term_tests ------------------------------------------------------------
 drop policy if exists "term_tests anon access" on public.term_tests;
-create policy "term_tests anon access" on public.term_tests
-  for all to anon using (true) with check (true);
-
 drop policy if exists "term_tests authenticated read" on public.term_tests;
 create policy "term_tests authenticated read" on public.term_tests
   for select to authenticated using (true);
 
 -- ---- subscriptions ---------------------------------------------------------
 drop policy if exists "subscriptions anon access" on public.subscriptions;
-create policy "subscriptions anon access" on public.subscriptions
-  for all to anon using (true) with check (true);
-
 drop policy if exists "subscriptions own rows" on public.subscriptions;
 create policy "subscriptions own rows" on public.subscriptions
-  for all to authenticated
-  using (auth.uid() = user_id or user_id is null)
-  with check (auth.uid() = user_id or user_id is null);
+  for select to authenticated
+  using (
+    auth.uid() = user_id
+    or user_id in (select id from public.student_profiles where user_id = auth.uid())
+  );
 
 -- ============================================================================
--- PRIVILEGES (Supabase grants these by default; explicit for safety)
+-- PRIVILEGES: anon/PUBLIC receive NOTHING on application tables. The server
+-- writes via service_role (bypass). Authenticated clients get policy-gated
+-- CRUD on their own learner tables; subscriptions/term tests are read-only.
 -- ============================================================================
-grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on
+revoke all on
   public.student_profiles,
   public.firmament_profiles,
   public.firmament_onboarding_answers,
@@ -302,7 +317,22 @@ grant select, insert, update, delete on
   public.tutoring_sessions,
   public.term_tests,
   public.subscriptions
-  to anon, authenticated;
+from anon, public;
+
+
+
+grant usage on schema public to authenticated;
+
+grant select, insert, update, delete on
+  public.student_profiles,
+  public.firmament_profiles,
+  public.firmament_onboarding_answers,
+  public.spark_notes,
+  public.study_sessions,
+  public.tutoring_sessions
+  to authenticated;
+
+grant select on public.subscriptions, public.term_tests to authenticated;
 
 -- ============================================================================
 -- DONE. Verify with:
