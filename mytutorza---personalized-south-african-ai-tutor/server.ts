@@ -3177,7 +3177,10 @@ async function recallStateReference(params: {
       p_grade_band: filters.gradeBand,
     });
     if (error || !Array.isArray(data)) return '';
-    const picked = (data as any[]).filter((r) => Number(r.similarity || 0) >= 0.7);
+    // Floor calibrated against the live table: correct-state top hits score
+    // ~0.37-0.60 cosine (Voyage), so the old 0.7 floor discarded everything.
+    // The state filter is the hard lock; similarity only ranks within it.
+    const picked = (data as any[]).filter((r) => Number(r.similarity || 0) >= 0.35);
     if (!picked.length) return '';
     const blocks = picked.map((r) => `- ${String(r.title || 'State reference')}: ${String(r.content || '').slice(0, 900)}`);
     return `\n\nVERIFIED STATE CURRICULUM REFERENCE (retrieved on demand — authoritative for this state; use it to stay accurate):\n${blocks.join('\n')}\n`;

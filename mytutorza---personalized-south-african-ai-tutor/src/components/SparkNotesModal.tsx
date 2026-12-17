@@ -71,7 +71,7 @@ ${notes.coreFormulasOrRules.map((f) => `• ${f}`).join('\n')}
 --- ${copy.sparkTraps.toUpperCase()} ---
 ${notes.examinerTraps.map((t) => `• ${t}`).join('\n')}
 
---- PERSONALISED FOR YOU (${student?.firmament.lifePath.profile}) ---
+--- PERSONALISED FOR YOU ---
 ${notes.cognitiveAdvice}
 `.trim();
 
@@ -450,7 +450,7 @@ ${notes.cognitiveAdvice}
             <BrainCircuit className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div className="text-xs">
               <span className="font-black text-emerald-400 uppercase tracking-wider block mb-1">
-                Personalised for you ({student?.firmament.lifePath.profile})
+                Personalised for you
               </span>
               <p className="leading-relaxed text-slate-300">{notes.cognitiveAdvice}</p>
             </div>

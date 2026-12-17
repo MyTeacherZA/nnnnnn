@@ -567,9 +567,7 @@ export const StudyAgentTab: React.FC = () => {
             </div>
             <h3 className="text-sm sm:text-base font-black tracking-tight">Personalized 4-Week Study Roadmap</h3>
             <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">
-              Curated day-by-day milestone plan aligned to your{' '}
-              {student?.firmament?.lifePath?.profile || 'The Architect'} profile and{' '}
-              {student?.firmament?.mercury?.element || 'Air'} pacing.
+              A day-by-day plan made around how you learn best and your preferred pace.
             </p>
           </div>
         </div>
@@ -640,8 +638,7 @@ export const StudyAgentTab: React.FC = () => {
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-400 mt-1.5 max-w-2xl leading-relaxed">
                       The Study Agent closes knowledge gaps, strengthens long-term memory and rebuilds
-                      confidence. Your subjects, goals and study roadmap are already here for you,
-                      in context.
+                      confidence. Your subjects, goals and study roadmap are already here for you.
                     </p>
                   </div>
                 </div>

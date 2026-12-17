@@ -190,15 +190,7 @@ export const StudyRoadmapTab: React.FC = () => {
               Personalized {planLength}-Week Study Plan
             </h1>
             <p className={`text-xs sm:text-sm mt-1 max-w-2xl ${isLight || isSilver ? 'text-slate-600' : 'text-slate-400'}`}>
-              Psychometrically tailored to your{' '}
-              <strong className={isLight || isSilver ? 'text-slate-900' : 'text-white'}>
-                {student?.firmament?.lifePath?.profile || 'The Architect'}
-              </strong>{' '}
-              profile,{' '}
-              <strong className={isLight || isSilver ? 'text-slate-900' : 'text-white'}>
-                {student?.firmament?.mercury?.element || 'Air'} pace
-              </strong>{' '}
-              pacing cadence and official curriculum scope for the semester chapter or topic you choose.
+              Made around how you learn best, your preferred pace, and your official curriculum for the topic you choose.
             </p>
           </div>
 
@@ -354,7 +346,7 @@ export const StudyRoadmapTab: React.FC = () => {
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Your pace</p>
                 <h2 className={`text-sm font-black ${isLight || isSilver ? 'text-slate-900' : 'text-white'}`}>
-                  {roadmap.firmamentSummary.mercuryElement} pace
+                  At your pace
                 </h2>
               </div>
             </div>

@@ -137,7 +137,7 @@ const AppContent: React.FC = () => {
               A tutor that calibrates to <span className="text-sky-400">how you think</span>.
             </h1>
             <p className="text-sm text-slate-400 mt-3 leading-relaxed">
-              Create your account, tell us your grade, subjects and state, then complete the
+              Create your account, tell us your grade, subjects and state, then answer
               a few quick “This vs. That” questions about how you learn best. Your Tutoring, Study and Exam help then adapts to you
               in your own grade and curriculum.
             </p>

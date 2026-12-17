@@ -461,8 +461,8 @@ export const OnboardingModal: React.FC = () => {
     }
     setNotice(
       saved
-        ? 'Firmament profile saved — your learner profile is now stored.'
-        : 'Firmament calculated. We will retry saving your profile when you enter your workspace.'
+        ? 'Your learner profile is saved and ready — your learner profile is now stored.'
+        : 'Almost there — we will finish saving your profile when you enter your workspace.'
     );
 
     setCalculatedResult(profileWithAnswers);
@@ -1262,7 +1262,7 @@ export const OnboardingModal: React.FC = () => {
               </div>
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Study Pace</span>
-                <p className="text-sm font-extrabold text-amber-300">{calculatedResult.mercury?.element}</p>
+                <p className="text-sm font-extrabold text-amber-300">At your pace</p>
               </div>
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">How you learn best</span>
@@ -1272,32 +1272,11 @@ export const OnboardingModal: React.FC = () => {
               </div>
             </div>
 
-            {calculatedResult.dimensions && (
-              <div className="bg-slate-900/60 p-3.5 rounded-2xl border border-slate-800 text-left">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                  8-dimension cognitive profile
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
-                  {Object.values<any>(calculatedResult.dimensions).map((dim) => (
-                    <div key={dim.key} className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-slate-500 truncate">{dim.label}</span>
-                      <span
-                        className={`font-bold shrink-0 ${dim.score >= 0 ? 'text-cyan-300' : 'text-amber-300'}`}
-                        title={dim.description}
-                      >
-                        {dim.poleLabel}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div className="bg-slate-900/60 p-3.5 rounded-2xl border border-cyan-500/30 text-left flex items-start gap-3">
               <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Guardrails locked. Your Tutoring, Study and Exam agents are now bound to your
-                {' '}{calculatedResult.cognitiveVector?.primaryModality} modality, {grade} standards for {region}.
+                You are all set. Your tutoring, study help and practice exams will now be shaped
+                around how you learn best — at your {grade} level in {region}.
               </p>
             </div>
 

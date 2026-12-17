@@ -88,7 +88,15 @@ for (const file of files) {
   const text = fs.readFileSync(path.join(DIR, file), 'utf8');
   const chunks = chunkMarkdown(text);
   if (!chunks.length) { console.log(`SKIP ${file}: no chunks`); continue; }
-  const embeddings = await embedTexts(chunks);
+  // Pace + retry for Voyage free-tier rate limits (3 RPM / 10K TPM without a
+  // payment method): space calls ~21s apart and retry 429s with backoff.
+  await new Promise((r) => setTimeout(r, 21000));
+  let embeddings = await embedTexts(chunks);
+  for (let attempt = 1; !embeddings && attempt <= 3; attempt++) {
+    console.log(`RETRY ${file} attempt ${attempt} (rate-limited) — waiting 65s...`);
+    await new Promise((r) => setTimeout(r, 65000));
+    embeddings = await embedTexts(chunks);
+  }
   if (!embeddings) { console.error(`FAIL ${file}: embeddings failed`); continue; }
 
   // Replace existing rows for this state (re-ingest safety).
