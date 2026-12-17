@@ -7255,39 +7255,7 @@ app.post('/api/admin/ingest-state-reference', async (req: Request, res: Response
   if (!client) return res.status(503).json({ error: 'Supabase service client not configured' });
 
   const { embedTexts } = await import('./serverEmbeddings');
-
-  function chunkMarkdown(text: string, maxChars = 1400): string[] {
-    const sections = String(text || '').split(/\n(?=#{1,4}\s)/);
-    const out: string[] = [];
-    for (const section of sections) {
-      const clean = section.trim();
-      if (!clean) continue;
-      if (clean.length <= maxChars) { out.push(clean); continue; }
-      const paras = clean.split(/\n\s*\n/);
-      let acc = '';
-      for (const p of paras) {
-        if (acc && acc.length + p.length > maxChars) { out.push(acc.trim()); acc = p; }
-        else acc = acc ? `${acc}\n\n${p}` : p;
-      }
-      if (acc.trim()) out.push(acc.trim());
-    }
-    return out.filter((c) => c.length > 40);
-  }
-  function inferSubject(text: string): string {
-    const l = text.toLowerCase();
-    if (l.includes('mathematics') || l.includes('algebra') || l.includes('geometry')) return 'math';
-    if (l.includes('science') || l.includes('ngss')) return 'science';
-    if (l.includes('social studies') || l.includes('civics') || l.includes('history')) return 'social studies';
-    if (l.includes('english') || l.includes('language arts') || l.includes('literacy')) return 'english';
-    return 'general';
-  }
-  function inferBand(text: string): string {
-    const l = text.toLowerCase();
-    if (l.includes('high school') || l.includes('grades 9')) return '9-12';
-    if (l.includes('middle school') || l.includes('grades 6')) return '6-8';
-    if (l.includes('elementary') || l.includes('grades k')) return 'K-5';
-    return 'K-12';
-  }
+  const { chunkInstallment } = await import('./serverStateChunks');
 
   try {
     const tableCheck = await client.from('state_reference').select('id').limit(1);
@@ -7300,24 +7268,27 @@ app.post('/api/admin/ingest-state-reference', async (req: Request, res: Response
     for (const file of files) {
       const state = path.basename(file, path.extname(file)).replace(/[-_]/g, ' ').trim();
       const text = fs.readFileSync(path.join(dir, file), 'utf8');
-      const chunks = chunkMarkdown(text);
+      const chunks = chunkInstallment(text);
       if (!chunks.length) { results.push({ state, file, status: 'skipped', reason: 'no chunks' }); continue; }
 
-      const embeddings = await embedTexts(chunks);
+      const embeddings = await embedTexts(chunks.map((c) => c.content));
       if (!embeddings) { results.push({ state, file, status: 'failed', reason: 'embeddings failed' }); continue; }
 
       const { error: delError } = await client.from('state_reference').delete().eq('state', state);
       if (delError) results.push({ state, file, warning: `delete: ${delError.message}` });
 
-      const rows = chunks.map((content, i) => ({
+      const rows = chunks.map((chunk, i) => ({
         state,
-        subject: inferSubject(content),
-        grade_band: inferBand(content),
-        title: `${state} installment ${i + 1}`,
-        content,
+        subject: chunk.subject,
+        grade_band: chunk.gradeBand,
+        title: `${state} ${chunk.gradeBand} ${chunk.subject} installment ${i + 1}`,
+        content: chunk.content,
         embedding: embeddings[i] || null,
       }));
-      const { error: insError } = await client.from('state_reference').insert(rows);
+      let insError: any = null;
+      for (let i = 0; i < rows.length && !insError; i += 50) {
+        ({ error: insError } = await client.from('state_reference').insert(rows.slice(i, i + 50)));
+      }
       if (insError) results.push({ state, file, status: 'failed', reason: insError.message });
       else results.push({ state, file, status: 'ok', chunks: rows.length });
     }

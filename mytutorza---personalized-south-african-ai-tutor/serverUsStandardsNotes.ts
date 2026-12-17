@@ -43,15 +43,21 @@ export function stateReferenceFilters(
     .replace(/[-_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  // Subject/grade-band filters intentionally null: verified against the
-  // live table (317 rows), ingester inference stored only
-  // {math, science, general} subjects because chunks are large mixed-subject
-  // sections (first keyword wins), and overview chunks are band K-12.
-  // Filtering english/social studies or a specific band would match zero
-  // rows. The state filter is the hard lock; Voyage similarity ranks the rest.
-  void subjectKey(subject);
-  void gradeNumber(grade);
-  return { state: normalizedState, subject: null, gradeBand: null };
+  // Chunks are now labelled by serverStateChunks (heading/prefix-driven
+  // subject + band), so subject/band filters are trustworthy again. Unknown
+  // subject -> null (no filter); known 'general' chunks remain reachable via
+  // similarity when no subject filter applies. Overview chunks are band
+  // K-12, so an unknown grade returns null rather than K-12-only.
+  const key = subjectKey(subject);
+  const subjectFilter =
+    key === 'math' || key === 'science' || key === 'english'
+      ? key
+      : key === 'social studies' || key === 'history'
+        ? 'social studies'
+        : null;
+  const n = gradeNumber(grade);
+  const gradeBand = !n ? null : n <= 5 ? 'K-5' : n <= 8 ? '6-8' : '9-12';
+  return { state: normalizedState, subject: subjectFilter, gradeBand };
 }
 
 export function gradeNumber(grade?: string): number {
