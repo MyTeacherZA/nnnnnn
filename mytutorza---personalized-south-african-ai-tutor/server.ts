@@ -12,6 +12,8 @@ import {
   buildTutoringSessionScope,
   describeCurriculum,
   getCurriculumDirective,
+  resolveAuthoritativeFirmamentProfile,
+  sanitizeAnswerMap,
 } from './serverFirmamentRules';
 import { isMailConfigured, sendMail } from './serverMailer';
 // NOTE: prompts use getCurriculumDirective() for country-correct content.
@@ -763,7 +765,7 @@ app.post('/api/tutoring/opening', async (req: Request, res: Response) => {
     const country = String(req.body?.country || 'US').trim();
     const state = String(req.body?.state || '').trim();
     const nation = String(req.body?.nation || '').trim();
-    const firmamentProfile = req.body?.firmamentProfile;
+    const firmamentProfile = await loadAuthoritativeFirmamentProfile(email, req.body?.firmamentProfile);
     const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade });
 
     const system = buildFirmamentSystemPrompt({
@@ -1254,7 +1256,6 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
     if (await rejectWithoutAgentAccess(req, res, 'tutoring')) return;
     const {
       message,
-      firmamentProfile,
       subject,
       grade,
       previousMark,
@@ -1275,6 +1276,7 @@ app.post('/api/tutoring/chat', async (req: Request, res: Response) => {
     } = req.body || {};
 
     const email = String(bodyEmail || '').trim().toLowerCase();
+    const firmamentProfile = await loadAuthoritativeFirmamentProfile(email, req.body?.firmamentProfile);
     const bodyTitle = String(req.body?.title || '').trim();
     const cleanMessage = String(message || '').trim().slice(0, 6000);
 
@@ -2100,7 +2102,7 @@ app.post('/api/documents/teach-section', async (req: Request, res: Response) => 
   const country = String(req.body?.country || 'US').trim();
   const state = String(req.body?.state || '').trim();
   const nation = String(req.body?.nation || '').trim();
-  const firmamentProfile = req.body?.firmamentProfile;
+  const firmamentProfile = await loadAuthoritativeFirmamentProfile(email, req.body?.firmamentProfile);
   const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade });
 
   if (!email || !documentId || !sectionTitle) {
@@ -2692,7 +2694,7 @@ app.post('/api/tutoring/analyze-spark-notes', async (req: Request, res: Response
       conversation,
       subject,
       grade,
-      firmamentProfile,
+      firmamentProfile: bodyFirmamentProfile,
       language,
       focus,
       jwtToken,
@@ -2711,6 +2713,7 @@ app.post('/api/tutoring/analyze-spark-notes', async (req: Request, res: Response
     const grd = grade || 'Grade 12';
     const lang = language || 'English';
     const sparkEmail = String(req.body?.email || '').trim().toLowerCase();
+    const firmamentProfile = await loadAuthoritativeFirmamentProfile(sparkEmail, bodyFirmamentProfile);
     const learnerRegion = await resolveLearnerRegion(sparkEmail, { state, country, nation, grade: grd });
     const archetype = firmamentProfile?.lifePath?.archetype || 'The Architect';
     const modality = firmamentProfile?.cognitiveVector?.primaryModality || 'Logical-Rule';
@@ -3680,7 +3683,7 @@ async function saveTutoringSession(input: {
       const attempts: Record<string, any>[] = [
         { ...row, messages },
         (() => {
-          const copy = { ...row, messages };
+          const copy: Record<string, any> = { ...row, messages };
           delete copy.pdf_source_id;
           return copy;
         })(),
@@ -3720,7 +3723,7 @@ async function saveTutoringSession(input: {
         const updateAttempts: Record<string, any>[] = [
           { ...row, messages: merged },
           (() => {
-            const copy = { ...row, messages: merged };
+            const copy: Record<string, any> = { ...row, messages: merged };
             delete copy.pdf_source_id;
             return copy;
           })(),
@@ -3765,7 +3768,6 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
       state,
       country,
       nation,
-      firmamentProfile,
       roadmap,
       sessionId,
       learningHistory: suppliedHistory,
@@ -3774,6 +3776,7 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
     } = req.body || {};
 
     const email = String(req.body?.email || '').trim().toLowerCase();
+    const firmamentProfile = await loadAuthoritativeFirmamentProfile(email, req.body?.firmamentProfile);
     const cleanTopic = String(topic || '').trim();
     const cleanTitle = String(title || '').trim() || cleanTopic;
     if (!cleanTopic) {
@@ -3826,7 +3829,7 @@ app.post('/api/study/generate', async (req: Request, res: Response) => {
     const cacheKey =
       `study:${effCountry || 'ZA'}:${effState || ''}:${effGrade}:${subject}:${cleanTopic}:${term}:${
         language || 'English'
-      }:${includeWeb ? 'web' : ''}:${profileSignature}`
+      }:${includeWeb ? 'web' : ''}:${profileSignature}:${hashForCache(email || '')}`
         .toLowerCase()
         .replace(/\s+/g, '_');
 
@@ -4654,9 +4657,10 @@ function getFirmamentRoadmapFallback(
 app.post('/api/roadmap/generate', async (req: Request, res: Response) => {
   try {
     if (await rejectWithoutAgentAccess(req, res)) return;
-    const { subject, grade, firmamentProfile, previousMark, targetExam, focusTopic, language, state, country, nation, planLength } =
+    const { subject, grade, previousMark, targetExam, focusTopic, language, state, country, nation, planLength } =
       req.body;
     const email = String(req.body?.email || '').trim().toLowerCase();
+    const firmamentProfile = await loadAuthoritativeFirmamentProfile(email, req.body?.firmamentProfile);
     const targetSubject = subject || 'Mathematics';
     const targetGrade = grade || 'Grade 12';
     const requestedWeeks = Number(planLength);
@@ -4677,7 +4681,7 @@ app.post('/api/roadmap/generate', async (req: Request, res: Response) => {
     const cacheKey =
       `roadmap:${weeksWanted}w:${effCountry || 'ZA'}:${effState || ''}:${targetGrade}:${targetSubject}:${mark}:${targetExam || 'general'}:${
         focusTopic || 'all'
-      }:${targetLang}:${progressSignature}`
+      }:${targetLang}:${progressSignature}:${hashForCache(email || '')}:${firmamentSignature(firmamentProfile)}`
         .toLowerCase()
         .replace(/\s+/g, '_');
     const cached = await getCache(cacheKey);
@@ -4830,10 +4834,14 @@ RETURN STRICT JSON matching this schema:
     return res.json({ ...fallback, source: 'firmament-engine-local' });
   } catch (err: any) {
     console.error('Roadmap endpoint error:', err);
+    const safeFallbackProfile = await loadAuthoritativeFirmamentProfile(
+      String(req.body?.email || '').trim().toLowerCase(),
+      req.body?.firmamentProfile,
+    );
     const safeFallback = getFirmamentRoadmapFallback(
       req.body?.subject || 'Mathematics',
       req.body?.grade || 'Grade 12',
-      req.body?.firmamentProfile,
+      safeFallbackProfile,
       req.body?.previousMark || 50,
       req.body?.targetExam,
       req.body?.focusTopic,
@@ -4886,8 +4894,9 @@ function resolveExamPaper(country: string, examType?: string): { paperType: stri
 app.post('/api/exam/generate', async (req: Request, res: Response) => {
   try {
     if (await rejectWithoutAgentAccess(req, res, 'exam')) return;
-    const { subject, grade, examType, durationMinutes, topic, term, state, country, nation, includeWeb, firmamentProfile, previousMark } = req.body;
+    const { subject, grade, examType, durationMinutes, topic, term, state, country, nation, includeWeb, previousMark } = req.body;
     const email = String(req.body?.email || '').trim().toLowerCase();
+    const firmamentProfile = await loadAuthoritativeFirmamentProfile(email, req.body?.firmamentProfile);
     const dur = Number(durationMinutes) || 60;
     const learnerRegion = await resolveLearnerRegion(email, { state, country, nation, grade });
     const effState = learnerRegion.state || String(state || '');
@@ -4942,7 +4951,7 @@ ${webSnippets
         : '';
 
     const cacheKey =
-      `exam:${effCountry || 'ZA'}:${effState || ''}:${grade}:${subject}:${paperType}:${dur}:${topic || 'general'}:${includeWeb ? 'web' : ''}:${progressSignature}`
+      `exam:${effCountry || 'ZA'}:${effState || ''}:${grade}:${subject}:${paperType}:${dur}:${topic || 'general'}:${includeWeb ? 'web' : ''}:${progressSignature}:${hashForCache(email || '')}:${firmamentSignature(firmamentProfile)}`
         .toLowerCase()
         .replace(/\s+/g, '_');
     const cached = await getCache(cacheKey);
@@ -5830,6 +5839,39 @@ async function findProfileByEmail(client: any, email: string) {
  * state lock (or default to the wrong country). This is curriculum
  * resolution only — unrelated to the Firmament psychometric profile.
  */
+/**
+ * Server-authoritative Firmament profile for an agent request.
+ * Loads the learner's stored snapshot by verified email and resolves it via
+ * resolveAuthoritativeFirmamentProfile (recompute-from-answers preferred).
+ * The client-body copy is only a legacy fallback and is sanitised — never
+ * trusted verbatim. Also kills cross-device staleness: agents always apply
+ * the latest DB snapshot, not a stale localStorage copy.
+ */
+async function loadAuthoritativeFirmamentProfile(email: string, bodyProfile: any): Promise<any> {
+  const client = getServiceSupabaseClient();
+  if (!client || !email) {
+    return resolveAuthoritativeFirmamentProfile({ storedRow: null, studentProfile: null, bodyProfile });
+  }
+  try {
+    const profile = await findProfileByEmail(client, email);
+    if (!profile?.id) {
+      return resolveAuthoritativeFirmamentProfile({ storedRow: null, studentProfile: null, bodyProfile });
+    }
+    const { data: row } = await client
+      .from('firmament_profiles')
+      .select('*')
+      .eq('user_id', profile.id)
+      .maybeSingle();
+    return resolveAuthoritativeFirmamentProfile({
+      storedRow: row || null,
+      studentProfile: profile,
+      bodyProfile,
+    });
+  } catch {
+    return resolveAuthoritativeFirmamentProfile({ storedRow: null, studentProfile: null, bodyProfile });
+  }
+}
+
 async function resolveLearnerRegion(
   email: string,
   body: { state?: string; country?: string; nation?: string; grade?: string },
@@ -7011,7 +7053,7 @@ function firmamentRowFromProfile(firmamentProfile: any, answers: any) {
       dimensions: firmamentProfile?.dimensions || undefined,
       cognitiveProfileGuide: firmamentProfile?.cognitiveProfileGuide || undefined,
     },
-    raw_answers: answers || firmamentProfile?.rawAnswers || {},
+    raw_answers: sanitizeAnswerMap(answers || firmamentProfile?.rawAnswers),
     calculated_at: firmamentProfile?.calculatedAt || new Date().toISOString(),
   };
 }
@@ -7111,8 +7153,9 @@ async function persistProfileBundle(
     await client.from('firmament_onboarding_answers').delete().eq('user_id', profileId);
     await client.from('firmament_profiles').delete().eq('user_id', profileId);
 
-    if (answers && Object.keys(answers).length) {
-      const rows = Object.entries(answers).map(([qid, label]) => ({
+    const cleanAnswers = sanitizeAnswerMap(answers || firmamentProfile?.rawAnswers);
+    if (Object.keys(cleanAnswers).length) {
+      const rows = Object.entries(cleanAnswers).map(([qid, label]) => ({
         user_id: profileId,
         question_id: Number(qid),
         answer_label: String(label),

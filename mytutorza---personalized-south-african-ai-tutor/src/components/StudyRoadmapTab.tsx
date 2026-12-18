@@ -27,6 +27,14 @@ import confetti from 'canvas-confetti';
 import { notifySubscriptionRequired } from '../services/subscription';
 import { persistSubjectRoadmap, readSubjectRoadmap } from '../services/studySessions';
 import { regionalCopy } from '../services/l10n';
+import {
+  coolArchetypeName,
+  coolArchetypeBlurb,
+  coolArchetypeMonogram,
+  coolModalityName,
+  coolElementPaceName,
+  coolElementPaceLine,
+} from '../services/learnerLabels';
 
 export const StudyRoadmapTab: React.FC = () => {
   const { student, activeSubject, setActiveTab, displayMode } = useApp();
@@ -317,17 +325,17 @@ export const StudyRoadmapTab: React.FC = () => {
           }`}>
             <div className="flex items-center gap-2.5 mb-2">
               <div className="w-8 h-8 rounded-lg btn-accent flex items-center justify-center text-xs font-black text-white">
-                {roadmap.firmamentSummary.lifePathNumber}
+                {coolArchetypeMonogram(roadmap.firmamentSummary.profile || (roadmap.firmamentSummary as any).archetype)}
               </div>
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Your learning style</p>
                 <h2 className={`text-sm font-black ${isLight || isSilver ? 'text-slate-900' : 'text-white'}`}>
-                  {roadmap.firmamentSummary.profile}
+                  {coolArchetypeName(roadmap.firmamentSummary.profile || (roadmap.firmamentSummary as any).archetype)}
                 </h2>
               </div>
             </div>
             <p className="text-xs text-slate-500 leading-snug line-clamp-2">
-              {student?.firmament?.lifePath?.description || 'Strategic problem solver with high structural acumen.'}
+              {coolArchetypeBlurb(roadmap.firmamentSummary.profile || (roadmap.firmamentSummary as any).archetype || student?.firmament?.lifePath?.profile)}
             </p>
           </div>
 
@@ -346,12 +354,12 @@ export const StudyRoadmapTab: React.FC = () => {
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Your pace</p>
                 <h2 className={`text-sm font-black ${isLight || isSilver ? 'text-slate-900' : 'text-white'}`}>
-                  At your pace
+                  {coolElementPaceName(roadmap.firmamentSummary.mercuryElement)}
                 </h2>
               </div>
             </div>
             <p className="text-xs text-slate-500 leading-snug line-clamp-2">
-              {roadmap.firmamentSummary.pacingStrategy}
+              {coolElementPaceLine(roadmap.firmamentSummary.mercuryElement)}
             </p>
           </div>
 
@@ -370,7 +378,7 @@ export const StudyRoadmapTab: React.FC = () => {
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">How you learn best</p>
                 <h2 className={`text-sm font-black ${isLight || isSilver ? 'text-slate-900' : 'text-white'}`}>
-                  {roadmap.firmamentSummary.primaryModality}
+                  {coolModalityName(roadmap.firmamentSummary.primaryModality)}
                 </h2>
               </div>
             </div>

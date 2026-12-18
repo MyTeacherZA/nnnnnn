@@ -13,6 +13,8 @@ import { buildUsStandardsNotes } from './serverUsStandardsNotes';
 import {
   COGNITIVE_PROFILE_GUIDE,
   DIMENSION_GUIDE,
+  LIFE_PATH_GUIDE,
+  calculateFirmamentFromAnswers,
   type MercuryElement,
 } from './src/data/psychometrics';
 
@@ -763,4 +765,190 @@ RETURN VALID JSON ONLY, matching exactly this schema:
 
 Do not wrap the JSON in markdown fences. Do not add commentary outside the JSON.
 `.trim();
+}
+
+// ============================================================================
+// SERVER-AUTHORITATIVE PROFILE RESOLUTION
+// ----------------------------------------------------------------------------
+// Agents must never apply a client-supplied profile verbatim: free-text
+// fields are interpolated into system prompts, so a tampered body is a
+// prompt-injection surface. Resolution order:
+//   1. RECOMPUTE from stored raw answers + stored DOB (deterministic scorer —
+//      stored text fields are ignored entirely; invalid answers are dropped).
+//   2. Stored DB snapshot, sanitised (allowlists + server-side guide text).
+//   3. Client body profile, sanitised the same way (legacy/dev fallback).
+// ============================================================================
+
+const KNOWN_ARCHETYPES = new Set<string>([
+  ...Object.values(LIFE_PATH_GUIDE).map((e) => e.archetype),
+  ...Object.values(COGNITIVE_PROFILE_GUIDE).map((g: any) => g.archetype),
+  'The Architect',
+]);
+const KNOWN_ELEMENTS = new Set(['Fire', 'Earth', 'Air', 'Water']);
+const KNOWN_MODALITIES = new Set(['Visual', 'Auditory', 'Kinesthetic', 'Logical-Rule']);
+const KNOWN_PACES = new Set([
+  'High Processing Speed',
+  'Methodical / Precision-Paced',
+  'Reflective / Contextual-Paced',
+  'Dynamic',
+]);
+const KNOWN_LIFE_PATH_NUMBERS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 22, 33]);
+
+const capStr = (v: any, max: number): string =>
+  typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+
+/** Keep only valid diagnostic answers: questions 1–24, values this/that. */
+export function sanitizeAnswerMap(raw: any): Record<number, string> {
+  const out: Record<number, string> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const n = Number(k);
+    if (Number.isInteger(n) && n >= 1 && n <= 24 && (v === 'this' || v === 'that')) {
+      out[n] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Whitelist-sanitise any profile-shaped object before it reaches a prompt.
+ * Enum fields are allowlisted; dimension poles/instructions/components are
+ * replaced with server-side DIMENSION_GUIDE text (client text dropped);
+ * free-text fields are length-capped with control characters stripped.
+ */
+export function sanitizeFirmamentProfile(raw: any): any {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const elementRaw = capStr(raw.mercury?.element, 20);
+  const element = KNOWN_ELEMENTS.has(elementRaw) ? elementRaw : 'Air';
+  const archetypeRaw = capStr(raw.lifePath?.archetype, 60);
+  const archetype = KNOWN_ARCHETYPES.has(archetypeRaw) ? archetypeRaw : 'The Architect';
+  const lifePathNumberRaw = Number(raw.lifePath?.number);
+  const lifePathNumber = KNOWN_LIFE_PATH_NUMBERS.has(lifePathNumberRaw) ? lifePathNumberRaw : 7;
+  const strengths = Array.isArray(raw.lifePath?.strengths)
+    ? raw.lifePath.strengths.map((s: any) => capStr(s, 40)).filter(Boolean).slice(0, 6)
+    : [];
+  const primaryModalityRaw = capStr(raw.cognitiveVector?.primaryModality, 30);
+  const primaryModality = KNOWN_MODALITIES.has(primaryModalityRaw) ? primaryModalityRaw : 'Logical-Rule';
+  const secondaryModalityRaw = capStr(raw.cognitiveVector?.secondaryModality, 30);
+  const secondaryModality = KNOWN_MODALITIES.has(secondaryModalityRaw) ? secondaryModalityRaw : 'Visual';
+  const speedRaw = capStr(raw.processingSpeed, 60);
+  const processingSpeed = KNOWN_PACES.has(speedRaw) ? speedRaw : 'Dynamic';
+
+  const dimsIn = raw.dimensions || raw.cognitiveVector?.dimensions || {};
+  const dimensions: Record<string, any> = {};
+  for (const key of Object.keys(DIMENSION_GUIDE) as Array<keyof typeof DIMENSION_GUIDE>) {
+    const guide = (DIMENSION_GUIDE as any)[key];
+    const measured = dimsIn?.[key];
+    if (!measured || typeof measured !== 'object') continue;
+    const pole =
+      measured.poleLabel === guide.negative.label
+        ? guide.negative
+        : measured.poleLabel === guide.positive.label
+          ? guide.positive
+          : null;
+    if (!pole) continue; // unknown pole label: drop measurement entirely
+    const score = Number(measured.score);
+    dimensions[key] = {
+      key,
+      score: Number.isFinite(score) ? Math.max(-3, Math.min(3, score)) : 0,
+      poleLabel: pole.label,
+      components: pole.components,
+      description: pole.description,
+      aiInstruction: pole.aiInstruction,
+    };
+  }
+
+  const answers = sanitizeAnswerMap(raw.rawAnswers || raw.onboardingAnswers);
+  const serverGuide = COGNITIVE_PROFILE_GUIDE[element as MercuryElement];
+
+  return {
+    studentName: capStr(raw.studentName, 80),
+    cognitiveScore: capStr(raw.cognitiveScore, 200),
+    processingSpeed,
+    retentionProfile: capStr(raw.retentionProfile, 220),
+    scaffoldNeeds: capStr(raw.scaffoldNeeds || raw.supportNeeds, 800),
+    supportNeeds: capStr(raw.supportNeeds || raw.scaffoldNeeds, 800),
+    lifePath: {
+      number: lifePathNumber,
+      profile: archetype,
+      archetype,
+      description: capStr(raw.lifePath?.description, 300),
+      strengths: strengths.length ? strengths : ['Analytical inquiry', 'Systematic thinking'],
+    },
+    mercury: {
+      element,
+      pacingStyle: capStr(raw.mercury?.pacingStyle, 120),
+      learningRhythm: capStr(raw.mercury?.learningRhythm, 160),
+      temperament: capStr(raw.mercury?.temperament, 160),
+    },
+    cognitiveVector: {
+      primaryModality,
+      secondaryModality,
+      analogySet: capStr(raw.cognitiveVector?.analogySet, 300),
+      southAfricanAnalogySet: capStr(raw.cognitiveVector?.southAfricanAnalogySet, 300),
+      reasoningScaffold: capStr(raw.cognitiveVector?.reasoningScaffold, 300),
+      dimensions,
+    },
+    dimensions,
+    cognitiveProfileGuide: serverGuide,
+    rawAnswers: answers,
+    onboardingAnswers: answers,
+    calculatedAt: capStr(raw.calculatedAt, 40),
+  };
+}
+
+/**
+ * Resolve the profile an agent may apply, server-authoritatively.
+ * Prefers recomputation from stored answers+DOB; falls back to the sanitised
+ * stored snapshot, then to the sanitised client body (legacy/dev only).
+ */
+export function resolveAuthoritativeFirmamentProfile(params: {
+  storedRow: any;
+  studentProfile: any;
+  bodyProfile: any;
+}): any {
+  const { storedRow, studentProfile, bodyProfile } = params;
+
+  const answers = sanitizeAnswerMap(storedRow?.raw_answers);
+  const dob = studentProfile?.date_of_birth ? String(studentProfile.date_of_birth).slice(0, 10) : '';
+  if (storedRow && dob && /^\d{4}-\d{2}-\d{2}$/.test(dob) && Object.keys(answers).length > 0) {
+    try {
+      const countryRaw = String(studentProfile?.country || 'US').toUpperCase();
+      const country = (['US', 'UK', 'ZA'].includes(countryRaw) ? countryRaw : 'US') as
+        | 'US'
+        | 'UK'
+        | 'ZA';
+      return calculateFirmamentFromAnswers(
+        capStr(studentProfile?.full_name, 80),
+        dob,
+        capStr(studentProfile?.grade, 30) || 'Grade 9',
+        answers as any,
+        country,
+      );
+    } catch {
+      // Fall through to the stored snapshot.
+    }
+  }
+
+  if (storedRow) {
+    const rebuilt = {
+      studentName: studentProfile?.full_name || '',
+      cognitiveScore: storedRow.cognitive_score,
+      processingSpeed: storedRow.processing_speed,
+      retentionProfile: storedRow.retention_profile,
+      scaffoldNeeds: storedRow.scaffold_needs,
+      supportNeeds: storedRow.scaffold_needs,
+      lifePath: storedRow.life_path || {},
+      mercury: storedRow.mercury || {},
+      cognitiveVector: storedRow.cognitive_vector || {},
+      dimensions: storedRow.cognitive_vector?.dimensions,
+      rawAnswers: answers,
+      onboardingAnswers: answers,
+      calculatedAt: storedRow.calculated_at,
+    };
+    return sanitizeFirmamentProfile(rebuilt);
+  }
+
+  return sanitizeFirmamentProfile(bodyProfile);
 }

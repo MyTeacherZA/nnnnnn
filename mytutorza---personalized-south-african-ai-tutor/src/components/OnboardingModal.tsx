@@ -11,6 +11,7 @@ import { GRADES, US_GRADES, UK_GRADES, REGIONS_BY_COUNTRY, UK_NATIONS, UK_REGION
 import { CountryCode, SubjectSlot } from '../types';
 import confetti from 'canvas-confetti';
 import { signInWithOAuth } from '../services/auth';
+import { coolArchetypeName, coolModalityName, coolPaceName } from '../services/learnerLabels';
 import {
   X,
   Brain,
@@ -532,15 +533,15 @@ export const OnboardingModal: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
               <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Your learning style</span>
-              <p className="text-sm font-extrabold text-white">{student?.firmament?.lifePath.profile}</p>
+              <p className="text-sm font-extrabold text-white">{coolArchetypeName(student?.firmament?.lifePath?.profile)}</p>
             </div>
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
               <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">How you learn best</span>
-              <p className="text-sm font-extrabold text-white">{student?.firmament?.cognitiveVector.primaryModality}</p>
+              <p className="text-sm font-extrabold text-white">{coolModalityName(student?.firmament?.cognitiveVector?.primaryModality)}</p>
             </div>
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
               <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Your pace</span>
-              <p className="text-sm font-extrabold text-white">{student?.firmament?.processingSpeed}</p>
+              <p className="text-sm font-extrabold text-white">{coolPaceName(student?.firmament?.processingSpeed)}</p>
             </div>
             <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
               <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Subjects</span>
@@ -1258,16 +1259,16 @@ export const OnboardingModal: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Your learning style</span>
-                <p className="text-sm font-extrabold text-white">{calculatedResult.lifePath?.profile}</p>
+                <p className="text-sm font-extrabold text-white">{coolArchetypeName(calculatedResult.lifePath?.profile)}</p>
               </div>
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Study Pace</span>
-                <p className="text-sm font-extrabold text-amber-300">At your pace</p>
+                <p className="text-sm font-extrabold text-amber-300">{coolPaceName(calculatedResult.processingSpeed)}</p>
               </div>
               <div className="bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">How you learn best</span>
                 <p className="text-sm font-extrabold text-cyan-300">
-                  {calculatedResult.cognitiveVector?.primaryModality}
+                  {coolModalityName(calculatedResult.cognitiveVector?.primaryModality)}
                 </p>
               </div>
             </div>
