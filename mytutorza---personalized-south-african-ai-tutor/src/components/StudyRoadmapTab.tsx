@@ -220,7 +220,7 @@ export const StudyRoadmapTab: React.FC = () => {
             </button>
 
             <button
-              onClick={fetchRoadmap}
+              onClick={() => fetchRoadmap()}
               disabled={loading}
               className="btn-accent px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 text-white shadow-lg disabled:opacity-50"
             >

@@ -80,6 +80,48 @@
       .toast.err { border-color: #7f1d1d; color: #fca5a5; }
       #gate { max-width: 420px; margin: 16vh auto 0; }
       .hidden { display: none !important; }
+
+      /* ---- 2026 visual upgrade (additive; existing IDs/handlers unchanged) ---- */
+      :root {
+        --accent-2: #818cf8;
+        --gold: #fbbf24;
+        --radius: 16px;
+      }
+      body { background: radial-gradient(1100px 520px at 8% -10%, #16294d 0%, var(--bg) 55%), radial-gradient(900px 500px at 105% 0%, #1e1b4b 0%, transparent 55%); }
+      header { background: rgba(8, 13, 26, 0.88); border-bottom: 1px solid #26365a; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+      header h1 { font-size: 16px; font-weight: 800; background: linear-gradient(90deg, #e6edf7, #7dd3fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      header .dot { box-shadow: 0 0 10px var(--ok); }
+      nav button { border-radius: 999px; padding: 7px 14px; transition: all .15s ease; }
+      nav button.active { background: linear-gradient(135deg, #38bdf8, #818cf8); color: #04101f; border-color: transparent; box-shadow: 0 4px 16px rgba(56,189,248,.35); }
+      .card { border-radius: var(--radius); border: 1px solid #24365c; background: linear-gradient(180deg, rgba(19,29,51,.92), rgba(13,21,38,.95)); box-shadow: 0 10px 30px rgba(0,0,0,.28); }
+      .card h2 { color: #9db8dd; letter-spacing: .1em; }
+      .stat { border-radius: 14px; border: 1px solid #2b3d63; background: linear-gradient(160deg, #16233f, #101a30); position: relative; overflow: hidden; }
+      .stat::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); opacity: .85; }
+      .stat .v { font-size: 30px; background: linear-gradient(90deg, #fff, #a5d8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .btn { border-radius: 10px; background: linear-gradient(135deg, #38bdf8, #60a5fa); box-shadow: 0 6px 18px rgba(56,189,248,.25); transition: transform .1s ease, filter .15s ease; }
+      .btn:hover { transform: translateY(-1px); filter: brightness(1.12); }
+      .btn.ghost { background: #16213a; border: 1px solid #2c3f66; box-shadow: none; }
+      .btn.ghost:hover { background: #1c2a4a; }
+      input, select, textarea { border-radius: 10px; background: rgba(9,17,32,.75); border: 1px solid #26365a; transition: border-color .15s ease, box-shadow .15s ease; }
+      input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56,189,248,.18); }
+      .list-item { border-radius: 14px; border: 1px solid #26365a; background: linear-gradient(180deg, #13203a, #101a30); box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+      table tr:hover td { background: rgba(56,189,248,.05); }
+      th { color: #9db8dd; }
+      a { color: #7dd3fc; }
+      /* Funnel + source bars (dashboard) */
+      .fbar-row { display: grid; grid-template-columns: 110px 1fr 52px; gap: 10px; align-items: center; margin: 7px 0; font-size: 12px; }
+      .fbar-row .nm { color: var(--muted); text-transform: capitalize; font-weight: 700; }
+      .fbar-track { height: 14px; border-radius: 999px; background: #0a1322; border: 1px solid #22304c; overflow: hidden; }
+      .fbar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width .5s ease; }
+      .fbar-fill.hot { background: linear-gradient(90deg, #f87171, #fb923c); }
+      .fbar-fill.won { background: linear-gradient(90deg, #34d399, #a3e635); }
+      .fbar-row .ct { font-weight: 800; text-align: right; }
+      /* Platform chips in Scout */
+      [data-scout-platform] { accent-color: #38bdf8; width: 16px; height: 16px; cursor: pointer; }
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-thumb { background: #26365a; border-radius: 999px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      @media (max-width: 640px) { .fbar-row { grid-template-columns: 86px 1fr 44px; } }
     </style>
   </head>
   <body>
@@ -90,6 +132,9 @@
         <button data-tab="dashboard" class="active">Dashboard</button>
         <button data-tab="leads">Leads</button>
         <button data-tab="content">Content</button>
+        <button data-tab="scout">Scout</button>
+        <button data-tab="comments">Comments</button>
+        <button data-tab="track">Track Links</button>
         <button data-tab="calendar">Calendar</button>
         <button data-tab="law">Firmament Law</button>
         <button data-tab="agent">Agent</button>
@@ -117,8 +162,12 @@
             <div class="grid" id="statGrid"></div>
           </div>
           <div class="card">
+            <h2>Funnel — leads by stage</h2>
+            <div id="funnelStages"><p class="muted">—</p></div>
+          </div>
+          <div class="card">
             <h2>Leads by source</h2>
-            <div id="sourceList" class="mono muted">—</div>
+            <div id="sourceList">—</div>
           </div>
           <div class="card">
             <h2>Quick actions</h2>
@@ -194,6 +243,68 @@
           </div>
         </section>
 
+        <!-- SCOUT -->
+        <section id="tab-scout">
+          <div class="card">
+            <h2>Scout prospects across platforms (Apify → AI score → CRM)</h2>
+            <div class="row">
+              <div>
+                <label>Platforms</label>
+                <div class="flex" style="padding:4px 0">
+                  <label style="display:inline-flex;gap:4px;align-items:center;margin:0"><input type="checkbox" data-scout-platform="facebook" checked style="width:auto" /> Facebook</label>
+                  <label style="display:inline-flex;gap:4px;align-items:center;margin:0"><input type="checkbox" data-scout-platform="tiktok" checked style="width:auto" /> TikTok</label>
+                  <label style="display:inline-flex;gap:4px;align-items:center;margin:0"><input type="checkbox" data-scout-platform="instagram" checked style="width:auto" /> Instagram</label>
+                  <label style="display:inline-flex;gap:4px;align-items:center;margin:0"><input type="checkbox" data-scout-platform="twitter" style="width:auto" /> X / Twitter</label>
+                </div>
+              </div>
+              <div style="flex:2 1 280px"><label>Search query / hashtag</label><input id="scoutQuery" value="ai tutor exam stress" /></div>
+              <div class="shrink"><label>Per platform</label><input id="scoutLimit" type="number" min="1" max="50" value="20" style="max-width:100px" /></div>
+              <div class="shrink"><button id="runScout" class="btn">Scout + score</button></div>
+            </div>
+            <p class="muted" style="margin:8px 0 0">Needs <code>APIFY_API_TOKEN</code> on the server. Actors are env-overridable (<code>APIFY_ACTOR_FACEBOOK</code>, <code>APIFY_ACTOR_TIKTOK</code>, <code>APIFY_ACTOR_INSTAGRAM</code>, <code>APIFY_ACTOR_TWITTER</code>). Hot leads land in the Leads tab with an AI-suggested reply you can paste on their post.</p>
+            <pre id="scoutResult" class="mono muted" style="margin-top:10px;white-space:pre-wrap"></pre>
+          </div>
+        </section>
+
+        <!-- COMMENTS -->
+        <section id="tab-comments">
+          <div class="card">
+            <h2>Comments inbox (your posts)</h2>
+            <div class="flex">
+              <button id="fetchComments" class="btn">Fetch new comments</button>
+              <select id="commentStatus" style="max-width:180px">
+                <option value="">All statuses</option>
+                <option selected>new</option><option>drafted</option><option>sent</option><option>dismissed</option><option>failed</option>
+              </select>
+              <button id="loadComments" class="btn ghost small">Refresh</button>
+            </div>
+            <p class="muted" style="margin:8px 0 0">Facebook + Instagram fetch live via Graph API when configured. Drafts are written by the marketing AI under Firmament law — you approve before anything sends.</p>
+          </div>
+          <div class="card">
+            <div id="commentList" class="muted">Nothing loaded.</div>
+          </div>
+        </section>
+
+        <!-- TRACK LINKS -->
+        <section id="tab-track">
+          <div class="card">
+            <h2>Tracked landing links</h2>
+            <div class="row">
+              <div><label>Platform</label>
+                <select id="trackPlatform"><option>facebook</option><option>tiktok</option><option>instagram</option><option>twitter</option><option>email</option><option>other</option></select>
+              </div>
+              <div><label>Campaign</label><input id="trackCampaign" placeholder="holiday-fever-launch" /></div>
+              <div><label>Custom slug (optional)</label><input id="trackSlug" placeholder="fb-holiday" /></div>
+              <div><label>Destination</label><input id="trackDest" value="/" /></div>
+              <div class="shrink"><button id="createTrack" class="btn">Create link</button></div>
+            </div>
+            <p class="muted" style="margin:8px 0 0">Use the <code>/r/…</code> URL in posts/ads. Clicks count automatically; when your landing page posts a lead with <code>ref=&lt;slug&gt;</code> to the capture endpoint, conversions count too.</p>
+          </div>
+          <div class="card">
+            <div id="trackList" class="muted">No links yet.</div>
+          </div>
+        </section>
+
         <!-- CALENDAR -->
         <section id="tab-calendar">
           <div class="card">
@@ -261,361 +372,6 @@
 
     <div id="toast" class="toast"></div>
 
-    <script>
-      const TOKEN_KEY = 'mytutorza_ops_token';
-      let opsToken = localStorage.getItem(TOKEN_KEY) || '';
-
-      const $ = (id) => document.getElementById(id);
-      const esc = (v) =>
-        String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-      function toast(msg, isError) {
-        const el = $('toast');
-        el.textContent = msg;
-        el.className = 'toast' + (isError ? ' err' : '');
-        el.style.display = 'block';
-        clearTimeout(toast._t);
-        toast._t = setTimeout(() => (el.style.display = 'none'), 4200);
-      }
-
-      async function api(path, options = {}) {
-        const res = await fetch('/api/marketing' + path, {
-          ...options,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-ops-token': opsToken,
-            ...(options.headers || {}),
-          },
-        });
-        const text = await res.text();
-        let json = null;
-        try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
-        if (!res.ok || json?.ok === false) {
-          throw new Error(json?.error || `Request failed (${res.status})`);
-        }
-        return json;
-      }
-
-      function unlock() {
-        $('gate').classList.add('hidden');
-        $('app').classList.remove('hidden');
-        $('signOut').classList.remove('hidden');
-        refreshDashboard();
-      }
-
-      $('saveToken').onclick = async () => {
-        opsToken = $('tokenInput').value.trim();
-        if (!opsToken) return;
-        try {
-          await api('/metrics');
-          localStorage.setItem(TOKEN_KEY, opsToken);
-          $('gateMsg').textContent = '';
-          unlock();
-        } catch (err) {
-          $('gateMsg').textContent = err.message;
-        }
-      };
-
-      $('signOut').onclick = () => {
-        localStorage.removeItem(TOKEN_KEY);
-        location.reload();
-      };
-
-      document.querySelectorAll('nav button[data-tab]').forEach((btn) => {
-        btn.onclick = () => {
-          document.querySelectorAll('nav button[data-tab]').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          document.querySelectorAll('section').forEach((s) => s.classList.remove('active'));
-          $('tab-' + btn.dataset.tab).classList.add('active');
-          if (btn.dataset.tab === 'leads') loadLeads();
-          if (btn.dataset.tab === 'content') loadContent();
-          if (btn.dataset.tab === 'calendar') loadCalendar();
-          if (btn.dataset.tab === 'law') loadLaw();
-          if (btn.dataset.tab === 'dashboard') refreshDashboard();
-        };
-      });
-
-      async function refreshDashboard() {
-        try {
-          const m = await api('/metrics');
-          const cards = [
-            ['Total leads', m.leads.total],
-            ['New (7 days)', m.leads.last7],
-            ['Hot', m.leads.byLabel.hot || 0],
-            ['Qualified', m.leads.byStage.qualified || 0],
-            ['Won', m.leads.byStage.won || 0],
-            ['Content', m.content.total],
-          ];
-          $('statGrid').innerHTML = cards
-            .map(([k, v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`)
-            .join('');
-          const sources = Object.entries(m.leads.bySource || {}).sort((a, b) => b[1] - a[1]);
-          $('sourceList').textContent = sources.length
-            ? sources.map(([k, v]) => `${String(v).padStart(4)}  ${k}`).join('\n')
-            : 'No leads yet.';
-        } catch (err) {
-          toast(err.message, true);
-        }
-      }
-
-      $('quickScout').onclick = async () => {
-        const btn = $('quickScout');
-        btn.disabled = true;
-        $('quickScoutMsg').textContent = 'Scouting…';
-        try {
-          let input = {};
-          try { input = JSON.parse($('quickInput').value || '{}'); } catch { throw new Error('Input must be valid JSON'); }
-          const out = await api('/scout', {
-            method: 'POST',
-            body: JSON.stringify({ actorId: $('quickActor').value.trim() || undefined, input, limit: 40 }),
-          });
-          $('quickScoutMsg').textContent = `Found ${out.found} · scored ${out.scored} · saved ${out.saved}`;
-          refreshDashboard();
-        } catch (err) {
-          $('quickScoutMsg').textContent = err.message;
-        } finally {
-          btn.disabled = false;
-        }
-      };
-
-      async function loadLeads() {
-        try {
-          const params = new URLSearchParams({ limit: '150' });
-          if ($('leadQuery').value.trim()) params.set('q', $('leadQuery').value.trim());
-          if ($('leadStage').value) params.set('stage', $('leadStage').value);
-          if ($('leadLabel').value) params.set('label', $('leadLabel').value);
-          const out = await api('/leads?' + params.toString());
-          if (!out.leads.length) {
-            $('leadTable').textContent = 'No leads match.';
-            return;
-          }
-          $('leadTable').innerHTML =
-            '<table><thead><tr><th>Who</th><th>Intent</th><th>Stage</th><th>Source</th><th>Notes</th><th></th></tr></thead><tbody>' +
-            out.leads
-              .map((l) => {
-                const label = l.intent_label || '';
-                return `<tr>
-                  <td><div><strong>${esc(l.name || l.handle || l.email || '—')}</strong></div>
-                      <div class="muted">${esc(l.email || l.handle || '')}</div>
-                      ${l.profile_url ? `<div><a href="${esc(l.profile_url)}" target="_blank" rel="noreferrer" class="muted">profile</a></div>` : ''}</td>
-                  <td>${label ? `<span class="badge ${esc(label)}">${esc(label)} ${esc(l.intent_score ?? '')}</span>` : '<span class="muted">—</span>'}</td>
-                  <td>
-                    <select data-lead-stage="${esc(l.id)}" style="min-width:120px">
-                      ${['new','contacted','qualified','checkout','won','lost'].map((s) => `<option ${s === l.stage ? 'selected' : ''}>${s}</option>`).join('')}
-                    </select>
-                  </td>
-                  <td class="muted">${esc(l.source || '')}</td>
-                  <td class="muted" style="max-width:320px">${esc((l.notes || '').slice(0, 260))}</td>
-                  <td><button class="btn ghost small" data-score="${esc(l.id)}">Score</button></td>
-                </tr>`;
-              })
-              .join('') +
-            '</tbody></table>';
-
-          document.querySelectorAll('[data-lead-stage]').forEach((select) => {
-            select.onchange = async () => {
-              try {
-                await api('/leads/' + select.dataset.leadStage, {
-                  method: 'PATCH',
-                  body: JSON.stringify({ stage: select.value }),
-                });
-                toast('Stage updated');
-              } catch (err) { toast(err.message, true); }
-            };
-          });
-          document.querySelectorAll('[data-score]').forEach((btn) => {
-            btn.onclick = async () => {
-              btn.disabled = true;
-              try {
-                const out = await api('/leads/' + btn.dataset.score + '/score', { method: 'POST' });
-                toast(out.score ? `Scored ${out.score.score} (${out.score.label})` : 'No score returned');
-                loadLeads();
-              } catch (err) { toast(err.message, true); }
-              finally { btn.disabled = false; }
-            };
-          });
-        } catch (err) {
-          $('leadTable').textContent = err.message;
-        }
-      }
-      $('loadLeads').onclick = loadLeads;
-
-      async function loadContent() {
-        try {
-          const status = $('contentFilter').value;
-          const out = await api('/content' + (status ? '?status=' + encodeURIComponent(status) : ''));
-          if (!out.content.length) {
-            $('contentList').textContent = 'Nothing here yet.';
-            return;
-          }
-          $('contentList').innerHTML = out.content
-            .map((c) => {
-              const blocked = Array.isArray(c.violations) && c.violations.length;
-              return `<div class="list-item">
-                <div class="flex">
-                  <span class="badge ${blocked ? 'bad' : 'cold'}">${esc(c.platform)} · ${esc(c.kind)}</span>
-                  <span class="badge ${c.status === 'published' ? 'ok' : ''}">${esc(c.status)}</span>
-                  <span class="muted">law v${esc(c.instruction_version || 0)}</span>
-                  <span class="muted right">${c.scheduled_for ? new Date(c.scheduled_for).toLocaleString() : 'unscheduled'}</span>
-                </div>
-                <p style="margin:8px 0 4px"><strong>${esc(c.hook || '')}</strong></p>
-                <p class="muted" style="margin:0 0 6px; white-space:pre-wrap">${esc((c.caption || '').slice(0, 420))}</p>
-                ${blocked ? `<p class="badge bad">Blocked: ${esc(c.violations.join('; '))}</p>` : ''}
-                <div class="flex" style="margin-top:6px">
-                  <button class="btn ghost small" data-approve="${esc(c.id)}">Approve</button>
-                  <button class="btn ghost small" data-publish="${esc(c.id)}">Publish / ready</button>
-                  <input type="datetime-local" data-sched="${esc(c.id)}" style="max-width:220px" />
-                  <button class="btn ghost small" data-schedule="${esc(c.id)}">Schedule</button>
-                </div>
-              </div>`;
-            })
-            .join('');
-
-          document.querySelectorAll('[data-approve]').forEach((b) => {
-            b.onclick = async () => {
-              try {
-                await api('/content/' + b.dataset.approve, { method: 'PATCH', body: JSON.stringify({ status: 'approved' }) });
-                toast('Approved'); loadContent();
-              } catch (err) { toast(err.message, true); }
-            };
-          });
-          document.querySelectorAll('[data-publish]').forEach((b) => {
-            b.onclick = async () => {
-              b.disabled = true;
-              try {
-                const out = await api('/content/' + b.dataset.publish + '/publish', { method: 'POST' });
-                toast(out.detail || out.status);
-                loadContent();
-              } catch (err) { toast(err.message, true); }
-              finally { b.disabled = false; }
-            };
-          });
-          document.querySelectorAll('[data-schedule]').forEach((b) => {
-            b.onclick = async () => {
-              const id = b.dataset.schedule;
-              const value = document.querySelector('[data-sched="' + CSS.escape(id) + '"]').value;
-              if (!value) return toast('Pick a date/time first', true);
-              try {
-                await api('/content/' + id, { method: 'PATCH', body: JSON.stringify({ scheduled_for: new Date(value).toISOString(), status: 'scheduled' }) });
-                toast('Scheduled'); loadContent();
-              } catch (err) { toast(err.message, true); }
-            };
-          });
-        } catch (err) {
-          $('contentList').textContent = err.message;
-        }
-      }
-      $('loadContent').onclick = loadContent;
-
-      $('generateContent').onclick = async () => {
-        const btn = $('generateContent');
-        btn.disabled = true;
-        try {
-          const out = await api('/content/generate', {
-            method: 'POST',
-            body: JSON.stringify({
-              platform: $('contentPlatform').value,
-              kind: $('contentKind').value,
-              topic: $('contentTopic').value.trim(),
-            }),
-          });
-          toast(out.blocked ? 'Generated but blocked by law' : 'Draft created');
-          loadContent();
-        } catch (err) { toast(err.message, true); }
-        finally { btn.disabled = false; }
-      };
-
-      async function loadCalendar() {
-        try {
-          const out = await api('/calendar?days=21');
-          if (!out.items.length) { $('calendarList').textContent = 'Nothing scheduled in the next 21 days.'; return; }
-          const groups = {};
-          for (const item of out.items) {
-            const day = new Date(item.scheduled_for).toLocaleDateString();
-            (groups[day] = groups[day] || []).push(item);
-          }
-          $('calendarList').innerHTML = Object.entries(groups)
-            .map(([day, items]) => `<div class="list-item"><strong>${esc(day)}</strong>${items
-              .map((i) => `<div class="muted">${new Date(i.scheduled_for).toLocaleTimeString()} · ${esc(i.platform)} · ${esc(i.status)} · ${esc((i.hook || i.caption || '').slice(0, 120))}</div>`)
-              .join('')}</div>`)
-            .join('');
-        } catch (err) { $('calendarList').textContent = err.message; }
-      }
-      $('loadCalendar').onclick = loadCalendar;
-
-      async function loadLaw() {
-        try {
-          const out = await api('/instructions');
-          $('activeLaw').textContent = out.activeLaw?.text || '—';
-          if (!out.instructions.length) { $('lawList').textContent = 'No instruction sets yet.'; return; }
-          $('lawList').innerHTML = out.instructions
-            .map((i) => `<div class="list-item"><div class="flex">
-              <strong>${esc(i.name)}</strong>
-              <span class="badge">v${esc(i.version)}</span>
-              <span class="badge ${i.active ? 'ok' : 'bad'}">${i.active ? 'active' : 'off'}</span>
-              <span class="muted">${esc(i.scope)} · from ${new Date(i.effective_from).toLocaleString()}${i.effective_to ? ' → ' + new Date(i.effective_to).toLocaleString() : ''}</span>
-              <button class="btn ghost small right" data-toggle-law="${esc(i.id)}" data-active="${i.active}">${i.active ? 'Disable' : 'Enable'}</button>
-            </div>
-            <div class="muted mono" style="margin-top:6px; white-space:pre-wrap">${esc((i.body || '').slice(0, 400))}</div></div>`)
-            .join('');
-          document.querySelectorAll('[data-toggle-law]').forEach((b) => {
-            b.onclick = async () => {
-              try {
-                await api('/instructions/' + b.dataset.toggleLaw, {
-                  method: 'PATCH',
-                  body: JSON.stringify({ active: b.dataset.active !== 'true' }),
-                });
-                loadLaw();
-              } catch (err) { toast(err.message, true); }
-            };
-          });
-        } catch (err) { $('activeLaw').textContent = err.message; }
-      }
-
-      $('saveLaw').onclick = async () => {
-        const body = $('lawBody').value.trim();
-        if (!body) return toast('Write the instructions first', true);
-        const lines = (v) => v.split('\n').map((s) => s.trim()).filter(Boolean);
-        const guardrails = {
-          banned_phrases: lines($('lawBanned').value),
-          required_phrases: lines($('lawRequired').value),
-        };
-        const max = Number($('lawMax').value);
-        if (max > 0) guardrails.max_caption_chars = max;
-        $('saveLaw').disabled = true;
-        try {
-          await api('/instructions', {
-            method: 'POST',
-            body: JSON.stringify({ name: $('lawName').value.trim() || undefined, scope: $('lawScope').value, body, guardrails }),
-          });
-          $('lawBody').value = '';
-          toast('New law version published');
-          loadLaw();
-        } catch (err) { toast(err.message, true); }
-        finally { $('saveLaw').disabled = false; }
-      };
-
-      $('runAgent').onclick = async () => {
-        const btn = $('runAgent');
-        btn.disabled = true;
-        $('agentTrace').textContent = 'Running…';
-        try {
-          const out = await api('/agent/run', {
-            method: 'POST',
-            body: JSON.stringify({ goal: $('agentGoal').value.trim(), maxSteps: Number($('agentSteps').value) || 4 }),
-          });
-          $('agentTrace').textContent = JSON.stringify(out, null, 2);
-        } catch (err) {
-          $('agentTrace').textContent = err.message;
-        } finally { btn.disabled = false; }
-      };
-
-      if (opsToken) {
-        api('/metrics').then(unlock).catch(() => {
-          $('gate').classList.remove('hidden');
-          $('app').classList.add('hidden');
-        });
-      }
-    </script>
+    <script src="/ops/app.js"></script>
   </body>
 </html>

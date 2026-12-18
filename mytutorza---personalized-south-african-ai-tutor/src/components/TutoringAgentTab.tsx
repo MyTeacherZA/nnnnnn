@@ -106,7 +106,7 @@ Which ${openingTopic} shall we tackle first? Or is there something you have been
   const [historyOpen, setHistoryOpen] = useState(false);
   const [watchHistory, setWatchHistory] = useState<Array<{ session_id: string; session_type: string; title?: string; topic?: string; subject?: string; viewed_at?: string }>>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [libraryDocs, setLibraryDocs] = useState<Array<{ id: string; name: string; subject?: string; grade?: string; chars?: number; updatedAt?: string }>>([]);
+  const [libraryDocs, setLibraryDocs] = useState<Array<{ id: string; name: string; subject?: string; grade?: string; chars?: number; updatedAt?: string; tableOfContents?: string[] }>>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
   const [progressOpen, setProgressOpen] = useState(false);

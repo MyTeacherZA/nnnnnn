@@ -10,7 +10,7 @@
  *   (bounded by the versioned Firmament law) -> calendar -> publish -> metrics
  */
 import { Router, Request, Response, NextFunction } from 'express';
-import { timingSafeEqual } from 'crypto';
+import { timingSafeEqual, randomBytes } from 'crypto';
 
 function secretsMatch(provided: string, expected: string): boolean {
   const a = Buffer.from(String(provided || ''));
@@ -194,6 +194,8 @@ function mapApifyItem(item: any, actorId: string) {
   const url =
     item?.url ||
     item?.postUrl ||
+    item?.webVideoUrl ||
+    item?.tweetUrl ||
     item?.link ||
     item?.profileUrl ||
     item?.facebookUrl ||
@@ -203,12 +205,16 @@ function mapApifyItem(item: any, actorId: string) {
     item?.authorName ||
     item?.ownerUsername ||
     item?.pageName ||
+    item?.authorMeta?.name ||
     item?.user?.username ||
+    item?.user?.screen_name ||
+    item?.user?.name ||
     item?.username ||
     item?.author ||
     '';
   const text =
     item?.text ||
+    item?.full_text ||
     item?.caption ||
     item?.message ||
     item?.postText ||
@@ -217,20 +223,22 @@ function mapApifyItem(item: any, actorId: string) {
     '';
   const handle =
     item?.ownerUsername ||
+    item?.authorMeta?.name ||
+    item?.user?.screen_name ||
     item?.username ||
     item?.handle ||
     (author ? String(author).toLowerCase().replace(/\s+/g, '') : '');
   const engagement = [
-    item?.likesCount ?? item?.likes,
-    item?.commentsCount ?? item?.comments,
-    item?.sharesCount ?? item?.shares,
+    item?.likesCount ?? item?.likes ?? item?.likeCount ?? item?.favorite_count,
+    item?.commentsCount ?? item?.comments ?? item?.reply_count,
+    item?.sharesCount ?? item?.shares ?? item?.retweet_count ?? item?.playCount ?? item?.videoPlayCount,
   ]
     .filter((v) => v !== undefined && v !== null)
     .join('/');
   const email = normEmail(item?.email || item?.contactEmail || item?.businessEmail);
 
   return {
-    source: `apify:${actorId}`,
+    source: actorId.startsWith('apify:') ? actorId : `apify:${actorId}`,
     profile_url: String(url || '').slice(0, 2000) || null,
     handle: String(handle || '').slice(0, 200) || null,
     name: String(author || '').slice(0, 200) || null,
@@ -238,6 +246,43 @@ function mapApifyItem(item: any, actorId: string) {
     text: String(text || '').slice(0, 800),
     engagement,
   };
+}
+
+// Per-platform Apify presets. Actor IDs are env-overridable (actors get
+// renamed; defaults are the long-standing public scraper actors).
+export const PLATFORM_PRESETS: Record<
+  string,
+  { actorEnv: string; defaultActor: string; buildInput: (q: string, max: number) => any }
+> = {
+  facebook: {
+    actorEnv: 'APIFY_ACTOR_FACEBOOK',
+    defaultActor: 'apify/facebook-posts-scraper',
+    buildInput: (q, max) => ({ query: q, maxItems: max }),
+  },
+  tiktok: {
+    actorEnv: 'APIFY_ACTOR_TIKTOK',
+    defaultActor: 'clockworks/tiktok-scraper',
+    buildInput: (q, max) => ({ searchQueries: [q], maxItems: max, resultsPerPage: Math.min(30, max) }),
+  },
+  instagram: {
+    actorEnv: 'APIFY_ACTOR_INSTAGRAM',
+    defaultActor: 'apify/instagram-scraper',
+    buildInput: (q, max) => ({
+      search: q.replace(/^#+/, '') || 'aitutor',
+      searchType: 'hashtag',
+      maxItems: max,
+    }),
+  },
+  twitter: {
+    actorEnv: 'APIFY_ACTOR_TWITTER',
+    defaultActor: 'apidojo/twitter-scraper-lite',
+    buildInput: (q, max) => ({ searchTerms: [q], maxItems: max, tweetLanguage: 'en' }),
+  },
+};
+
+function normalizePlatform(raw: string): string {
+  const p = String(raw || '').trim().toLowerCase();
+  return p === 'x' ? 'twitter' : p;
 }
 
 async function runApify(actorIdRaw: string, input: any): Promise<any[]> {
@@ -408,6 +453,8 @@ async function publishContent(row: any): Promise<{ status: string; detail: strin
     .filter(Boolean)
     .join('\n\n');
 
+  let nativeNote = '';
+
   // Facebook Page feed (works as soon as a page token is configured).
   if (platform === 'facebook' && env('META_PAGE_ID') && env('META_PAGE_ACCESS_TOKEN')) {
     const res = await fetch(
@@ -423,6 +470,93 @@ async function publishContent(row: any): Promise<{ status: string; detail: strin
     return { status: 'published', detail: 'facebook', external_id: String(json?.id || '') };
   }
 
+  // Instagram (Business/Creator account linked to the FB Page): container flow.
+  // Needs a publicly reachable image URL (INSTAGRAM_DEFAULT_MEDIA_URL).
+  if (platform === 'instagram' && env('INSTAGRAM_USER_ID') && env('META_PAGE_ACCESS_TOKEN')) {
+    const mediaUrl = env('INSTAGRAM_DEFAULT_MEDIA_URL');
+    if (!mediaUrl) {
+      nativeNote = 'Instagram needs a public image URL (INSTAGRAM_DEFAULT_MEDIA_URL) for API publishing. ';
+    } else {
+      const token = env('META_PAGE_ACCESS_TOKEN');
+      const igUser = encodeURIComponent(env('INSTAGRAM_USER_ID'));
+      const createRes = await fetch(`https://graph.facebook.com/v21.0/${igUser}/media`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_url: mediaUrl, caption: caption.slice(0, 2200), access_token: token }),
+      });
+      const created = safeJson<any>(await createRes.text(), {});
+      if (!createRes.ok || !created?.id) {
+        return { status: 'failed', detail: created?.error?.message || `Instagram container ${createRes.status}` };
+      }
+      const pubRes = await fetch(`https://graph.facebook.com/v21.0/${igUser}/media_publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ creation_id: created.id, access_token: token }),
+      });
+      const published = safeJson<any>(await pubRes.text(), {});
+      if (!pubRes.ok) return { status: 'failed', detail: published?.error?.message || `Instagram publish ${pubRes.status}` };
+      return { status: 'published', detail: 'instagram', external_id: String(published?.id || created.id) };
+    }
+  }
+
+  // TikTok Content Posting API (Direct Post): needs an approved TikTok app,
+  // a user access token, and a publicly reachable VIDEO file URL.
+  if (platform === 'tiktok' && env('TIKTOK_ACCESS_TOKEN')) {
+    const videoUrl = env('TIKTOK_VIDEO_URL');
+    if (!videoUrl) {
+      nativeNote += 'TikTok API posting needs a public video file URL (TIKTOK_VIDEO_URL) + an approved TikTok app. ';
+    } else {
+      const res = await fetch('https://open.tiktokapis.com/v2/post/publish/video/init/', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env('TIKTOK_ACCESS_TOKEN')}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+        },
+        body: JSON.stringify({
+          post_info: {
+            title: caption.slice(0, 2200),
+            privacy_level: env('TIKTOK_PRIVACY', 'PUBLIC_TO_EVERYONE'),
+            disable_duet: false,
+            disable_comment: false,
+            disable_stitch: false,
+          },
+          source_info: { source: 'PULL_FROM_URL', video_url: videoUrl },
+        }),
+      });
+      const json = safeJson<any>(await res.text(), {});
+      if (!res.ok || json?.error?.code !== 'ok') {
+        return { status: 'failed', detail: json?.error?.message || `TikTok ${res.status}` };
+      }
+      return {
+        status: 'published',
+        detail: 'tiktok (processing)',
+        external_id: String(json?.data?.publish_id || ''),
+      };
+    }
+  }
+
+  // X (Twitter): needs an OAuth2 user access token with tweet.write scope
+  // (paid Basic tier or higher).
+  if ((platform === 'x' || platform === 'twitter') && env('X_USER_ACCESS_TOKEN')) {
+    const res = await fetch('https://api.twitter.com/2/tweets', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env('X_USER_ACCESS_TOKEN')}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: caption.slice(0, 280) }),
+    });
+    const json = safeJson<any>(await res.text(), {});
+    if (!res.ok) return { status: 'failed', detail: json?.detail || json?.title || `X ${res.status}` };
+    const tweetId = String(json?.data?.id || '');
+    return {
+      status: 'published',
+      detail: 'x',
+      external_id: tweetId,
+      external_url: tweetId ? `https://x.com/i/status/${tweetId}` : undefined,
+    };
+  }
+
   // Anything else can be handed to an automation runner (n8n / Make / Zapier).
   const webhook = env('N8N_WEBHOOK_URL') || env('MARKETING_PUBLISH_WEBHOOK');
   if (webhook) {
@@ -432,11 +566,11 @@ async function publishContent(row: any): Promise<{ status: string; detail: strin
       body: JSON.stringify({ platform, caption, content: row }),
     });
     if (!res.ok) return { status: 'failed', detail: `webhook ${res.status}` };
-    return { status: 'scheduled', detail: 'handed to automation webhook' };
+    return { status: 'scheduled', detail: nativeNote + 'handed to automation webhook' };
   }
 
   // No credentials yet: mark ready-to-post and return the exact copy for manual posting.
-  return { status: 'ready', detail: 'No publishing credentials configured — copy is ready for manual/n8n posting.' };
+  return { status: 'ready', detail: nativeNote + 'No publishing credentials configured — copy is ready for manual/n8n posting.' };
 }
 
 // ---------------------------------------------------------------------------
@@ -489,6 +623,9 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
       const database = sb();
       if (!database) return res.status(503).json({ ok: false, error: 'CRM not configured yet.' });
 
+      // Track-link attribution: landing pages may post ref=<track slug>.
+      const refSlug = String(req.body?.ref || req.body?.track || '').trim().toLowerCase();
+      const refValid = /^[a-z0-9][a-z0-9-]{2,50}$/.test(refSlug);
       const lead = await upsertLead(database, {
         email,
         name: String(req.body?.name || '').slice(0, 200) || null,
@@ -496,11 +633,29 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
           ? String(req.body.role)
           : 'other',
         country: String(req.body?.country || '').slice(0, 8).toUpperCase() || null,
-        source: String(req.body?.source || 'landing').slice(0, 80),
+        source: String(req.body?.source || (refValid ? `landing:${refSlug}` : 'landing')).slice(0, 80),
         stage: 'new',
         consent: req.body?.consent !== false,
         notes: String(req.body?.note || '').slice(0, 1000) || null,
       });
+
+      if (refValid) {
+        try {
+          const { data: link } = await database
+            .from('marketing_track_links')
+            .select('conversions')
+            .eq('slug', refSlug)
+            .maybeSingle();
+          if (link) {
+            await database
+              .from('marketing_track_links')
+              .update({ conversions: toInt(link.conversions, 0) + 1, updated_at: nowIso() })
+              .eq('slug', refSlug);
+          }
+        } catch {
+          // Attribution is best-effort; capture must never fail because of it.
+        }
+      }
 
       return res.json({ ok: true, id: lead?.id || null });
     } catch (err: any) {
@@ -588,20 +743,64 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
   });
 
   // --------------------------------------------------------------- scouting
-  // Full pipeline: Apify -> score -> CRM upsert.
+  // Full pipeline: Apify (one or many platforms) -> AI score -> CRM upsert.
+  // Body: { platforms?: string[], query?: string, actorId?: string, input?: object,
+  //         limitPerPlatform?: number, limit?: number, score?: boolean, icp?: string }
+  // Legacy single-actor calls ({actorId, input, limit}) keep working unchanged.
   router.post('/scout', requireOps, async (req: Request, res: Response) => {
     try {
       const database = sb();
       if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
-      const items = await runApify(String(req.body?.actorId || ''), req.body?.input || {});
-      const limit = Math.min(100, Math.max(1, toInt(req.body?.limit, 40)));
-      const signals = items.slice(0, limit).map((item) => mapApifyItem(item, env('APIFY_ACTOR_ID', 'apify/facebook-posts-scraper')));
-      if (!signals.length) return res.json({ ok: true, found: 0, scored: 0, leads: [] });
+      const query = String(req.body?.query || 'ai tutor exam stress help').slice(0, 200);
+      const perPlatform = Math.min(50, Math.max(1, toInt(req.body?.limitPerPlatform || req.body?.limit, 25)));
+
+      type Job = { platform: string; actorId: string; input: any };
+      const jobs: Job[] = [];
+      const platformsIn: string[] = Array.isArray(req.body?.platforms) ? req.body.platforms.map((p: any) => normalizePlatform(String(p))) : [];
+      if (platformsIn.length) {
+        for (const platform of [...new Set(platformsIn)]) {
+          const preset = PLATFORM_PRESETS[platform];
+          if (!preset) continue;
+          jobs.push({
+            platform,
+            actorId: String(req.body?.actorId || env(preset.actorEnv, preset.defaultActor)),
+            input: req.body?.input && typeof req.body.input === 'object' ? req.body.input : preset.buildInput(query, perPlatform),
+          });
+        }
+      }
+      if (!jobs.length) {
+        jobs.push({
+          platform: 'facebook',
+          actorId: String(req.body?.actorId || env('APIFY_ACTOR_ID', 'apify/facebook-posts-scraper')),
+          input: req.body?.input || {},
+        });
+      }
+
+      const perPlatformResult: any[] = [];
+      const signals: ReturnType<typeof mapApifyItem>[] = [];
+      for (const job of jobs) {
+        try {
+          const items = await runApify(job.actorId, job.input);
+          const mapped = items.slice(0, perPlatform).map((item) => mapApifyItem(item, `apify:${job.platform}:${job.actorId}`));
+          signals.push(...mapped);
+          perPlatformResult.push({ platform: job.platform, actorId: job.actorId, found: items.length, kept: mapped.length });
+        } catch (err: any) {
+          perPlatformResult.push({ platform: job.platform, actorId: job.actorId, error: err?.message || String(err) });
+        }
+      }
+      if (!signals.length) {
+        return res.json({ ok: true, found: 0, scored: 0, saved: 0, leads: [], platforms: perPlatformResult });
+      }
 
       let scored: ScoredSignal[] = [];
       if (req.body?.score !== false) {
         try {
-          scored = await scoreSignals(deps, signals, String(req.body?.icp || DEFAULT_ICP).slice(0, 1000));
+          // Score in chunks so the prompt stays within model limits.
+          for (let start = 0; start < signals.length; start += 35) {
+            const chunk = signals.slice(start, start + 35);
+            const chunkScored = await scoreSignals(deps, chunk, String(req.body?.icp || DEFAULT_ICP).slice(0, 1000));
+            scored.push(...chunkScored.map((row) => ({ ...row, index: row.index + start })));
+          }
         } catch (err: any) {
           scored = [];
         }
@@ -630,7 +829,14 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
         saved.push({ id: lead?.id, handle: signal.handle, score: score?.score ?? null, label: score?.label ?? null });
       }
 
-      return res.json({ ok: true, found: items.length, scored: scored.length, saved: saved.length, leads: saved });
+      return res.json({
+        ok: true,
+        found: signals.length,
+        scored: scored.length,
+        saved: saved.length,
+        leads: saved,
+        platforms: perPlatformResult,
+      });
     } catch (err: any) {
       return res.status(500).json({ ok: false, error: err?.message || String(err) });
     }
@@ -881,12 +1087,354 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
       const contentByStatus: Record<string, number> = {};
       for (const row of cRows) contentByStatus[row.status || 'draft'] = (contentByStatus[row.status || 'draft'] || 0) + 1;
 
+      // Track links are best-effort here: metrics must not break before the
+      // funnel SQL has been run.
+      let trackLinks: any[] = [];
+      try {
+        const { data: links } = await database
+          .from('marketing_track_links')
+          .select('slug,platform,campaign,clicks,conversions')
+          .order('clicks', { ascending: false })
+          .limit(20);
+        trackLinks = links || [];
+      } catch {
+        trackLinks = [];
+      }
+      const trackTotals = trackLinks.reduce(
+        (acc, l: any) => ({ clicks: acc.clicks + toInt(l.clicks, 0), conversions: acc.conversions + toInt(l.conversions, 0) }),
+        { clicks: 0, conversions: 0 },
+      );
+
       return res.json({
         ok: true,
         leads: { total: rows.length, last7, byStage, byLabel, bySource },
         content: { total: cRows.length, byStatus: contentByStatus },
+        trackLinks: { totals: trackTotals, top: trackLinks },
         rollups: rollups || [],
       });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
+  // --------------------------------------------------------------- track links
+  // Shareable /r/<slug> URLs per platform+campaign. Clicks counted server-side;
+  // conversions counted when a landing capture posts ref=<slug> (see /leads/capture).
+  router.post('/track-links', requireOps, async (req: Request, res: Response) => {
+    try {
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+      const platform = normalizePlatform(String(req.body?.platform || 'facebook'));
+      const campaign = String(req.body?.campaign || 'launch').trim().slice(0, 120) || 'launch';
+      let slug = String(req.body?.slug || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{2,50}$/.test(slug)) {
+        slug = `${platform}-${randomBytes(4).toString('hex')}`;
+      }
+      const destinationRaw = String(req.body?.destination || '/').trim().slice(0, 500) || '/';
+      const destination = destinationRaw.startsWith('http://') || destinationRaw.startsWith('https://') || destinationRaw.startsWith('/')
+        ? destinationRaw
+        : `/${destinationRaw}`;
+      const contentId = req.body?.contentId ? String(req.body.contentId) : null;
+      const { data, error } = await database
+        .from('marketing_track_links')
+        .insert({ slug, platform, campaign, content_id: contentId, destination, clicks: 0, conversions: 0 })
+        .select()
+        .maybeSingle();
+      if (error) throw new Error(`${error.message} (run supabase/marketing_funnel.sql)`);
+      const host = `${req.protocol}://${req.get('host') || 'www.mytutorza.online'}`;
+      return res.json({ ok: true, link: data, url: `${host}/r/${slug}` });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
+  router.get('/track-links', requireOps, async (_req: Request, res: Response) => {
+    try {
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+      const { data, error } = await database
+        .from('marketing_track_links')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error) throw new Error(`${error.message} (run supabase/marketing_funnel.sql)`);
+      const host = `${_req.protocol}://${_req.get('host') || 'www.mytutorza.online'}`;
+      const links = (data || []).map((row: any) => ({ ...row, url: `${host}/r/${row.slug}` }));
+      return res.json({ ok: true, links });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
+  // --------------------------------------------------------------- comments inbox
+  // Fetch comments on OUR published content (FB Page / IG media), AI-draft
+  // replies under the Firmament law, send after owner approval in /ops.
+  // TikTok/X comment fetching needs approved app tokens — reported honestly
+  // as not configured instead of faked.
+  async function graphFetchJson(pathname: string, token: string): Promise<any> {
+    const res = await fetch(`https://graph.facebook.com/v21.0${pathname}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const json = safeJson<any>(await res.text(), {});
+    if (!res.ok) throw new Error(json?.error?.message || `Graph ${res.status}`);
+    return json;
+  }
+
+  async function upsertComment(database: any, row: any): Promise<void> {
+    const { data: existing } = await database
+      .from('marketing_comments')
+      .select('id,status')
+      .eq('platform', row.platform)
+      .eq('external_id', row.external_id)
+      .maybeSingle();
+    if (existing) return; // keep owner-handled rows untouched
+    await database.from('marketing_comments').insert(row);
+  }
+
+  router.post('/comments/fetch', requireOps, async (req: Request, res: Response) => {
+    try {
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+      const wanted = Array.isArray(req.body?.platforms) && req.body.platforms.length
+        ? req.body.platforms.map((p: any) => normalizePlatform(String(p)))
+        : ['facebook', 'instagram'];
+      const results: any[] = [];
+
+      for (const platform of [...new Set(wanted)]) {
+        try {
+          if (platform === 'facebook') {
+            const pageId = env('META_PAGE_ID');
+            const token = env('META_PAGE_ACCESS_TOKEN');
+            if (!pageId || !token) {
+              results.push({ platform, configured: false, note: 'Set META_PAGE_ID + META_PAGE_ACCESS_TOKEN on the server.' });
+              continue;
+            }
+            const posts = await graphFetchJson(`/${encodeURIComponent(pageId)}/posts?fields=id&limit=15`, token);
+            let saved = 0;
+            for (const post of posts?.data || []) {
+              const comments = await graphFetchJson(
+                `/${encodeURIComponent(post.id)}/comments?fields=id,from,message,created_time&limit=25&order=reverse_chronological`,
+                token,
+              );
+              for (const c of comments?.data || []) {
+                await upsertComment(database, {
+                  platform: 'facebook',
+                  external_id: String(c.id),
+                  post_external_id: String(post.id),
+                  author_name: String(c.from?.name || '').slice(0, 200) || null,
+                  author_handle: null,
+                  text: String(c.message || '').slice(0, 2000),
+                  posted_at: c.created_time || null,
+                  status: 'new',
+                });
+                saved += 1;
+              }
+            }
+            results.push({ platform, configured: true, fetched: saved });
+          } else if (platform === 'instagram') {
+            const igUser = env('INSTAGRAM_USER_ID');
+            const token = env('META_PAGE_ACCESS_TOKEN');
+            if (!igUser || !token) {
+              results.push({ platform, configured: false, note: 'Set INSTAGRAM_USER_ID (linked IG business account) + META_PAGE_ACCESS_TOKEN.' });
+              continue;
+            }
+            const media = await graphFetchJson(`/${encodeURIComponent(igUser)}/media?fields=id&limit=15`, token);
+            let saved = 0;
+            for (const item of media?.data || []) {
+              const comments = await graphFetchJson(
+                `/${encodeURIComponent(item.id)}/comments?fields=id,username,text,timestamp&limit=25&order=reverse_chronological`,
+                token,
+              );
+              for (const c of comments?.data || []) {
+                await upsertComment(database, {
+                  platform: 'instagram',
+                  external_id: String(c.id),
+                  post_external_id: String(item.id),
+                  author_name: String(c.username || '').slice(0, 200) || null,
+                  author_handle: String(c.username || '').slice(0, 200) || null,
+                  text: String(c.text || '').slice(0, 2000),
+                  posted_at: c.timestamp || null,
+                  status: 'new',
+                });
+                saved += 1;
+              }
+            }
+            results.push({ platform, configured: true, fetched: saved });
+          } else {
+            results.push({
+              platform,
+              configured: false,
+              note:
+                platform === 'tiktok'
+                  ? 'TikTok comment APIs need an approved TikTok app + user token (TIKTOK_ACCESS_TOKEN). Drafts/scouting work without it.'
+                  : 'X comment APIs need a paid X API tier + user token (X_USER_ACCESS_TOKEN). Drafts/scouting work without it.',
+            });
+          }
+        } catch (err: any) {
+          results.push({ platform, error: err?.message || String(err) });
+        }
+      }
+      return res.json({ ok: true, results });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
+  router.get('/comments', requireOps, async (req: Request, res: Response) => {
+    try {
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+      let query = database
+        .from('marketing_comments')
+        .select('*')
+        .order('posted_at', { ascending: false, nullsFirst: false })
+        .limit(150);
+      if (req.query.status) query = query.eq('status', String(req.query.status));
+      if (req.query.platform) query = query.eq('platform', normalizePlatform(String(req.query.platform)));
+      const { data, error } = await query;
+      if (error) throw new Error(`${error.message} (run supabase/marketing_funnel.sql)`);
+      return res.json({ ok: true, comments: data || [] });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
+  router.post('/comments/:id/draft', requireOps, async (req: Request, res: Response) => {
+    try {
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+      const { data: row, error } = await database
+        .from('marketing_comments')
+        .select('*')
+        .eq('id', String(req.params.id))
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!row) return res.status(404).json({ ok: false, error: 'Comment not found' });
+
+      const law = await loadLaw(database, 'marketing');
+      const result = await deps.runAiAgent({
+        agent: 'marketing',
+        email: agentEmail(),
+        messages: [
+          { role: 'system', content: law.text },
+          {
+            role: 'user',
+            content: [
+              `Platform: ${row.platform}`,
+              `Commenter: ${row.author_name || row.author_handle || 'a follower'}`,
+              `Their comment: ${String(row.text || '').slice(0, 1000)}`,
+              'Draft ONE short, warm, honest reply (max 60 words) that answers them and, only if natural, invites them to try MyTutorZA at mytutorza.online. No hype, no promises. Return JSON {"reply":string}.',
+            ].join('\n'),
+          },
+        ],
+        jsonMode: true,
+        temperature: 0.6,
+        maxTokens: 400,
+      });
+      if (result?.quotaExceeded) throw new Error('AI_QUOTA_EXCEEDED');
+      const parsed = safeJson<{ reply?: string }>(result?.reply || '{}', {});
+      const reply = String(parsed.reply || '').trim().slice(0, 1000);
+      if (!reply) throw new Error('Model returned no reply draft');
+      const violations = checkBounds(reply, law.guardrails);
+      await database
+        .from('marketing_comments')
+        .update({ reply_text: reply, status: violations.length ? 'new' : 'drafted', updated_at: nowIso() })
+        .eq('id', row.id);
+      return res.json({ ok: true, reply, violations });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
+  router.post('/comments/:id/send', requireOps, async (req: Request, res: Response) => {
+    try {
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+      const { data: row, error } = await database
+        .from('marketing_comments')
+        .select('*')
+        .eq('id', String(req.params.id))
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!row) return res.status(404).json({ ok: false, error: 'Comment not found' });
+
+      const replyText = String(req.body?.replyText || row.reply_text || '').trim().slice(0, 1000);
+      if (!replyText) return res.status(400).json({ ok: false, error: 'No reply text — draft one first or pass replyText.' });
+
+      const token = env('META_PAGE_ACCESS_TOKEN');
+      let sent = false;
+      let detail = '';
+      if (row.platform === 'facebook') {
+        if (!token) return res.status(503).json({ ok: false, error: 'META_PAGE_ACCESS_TOKEN not configured' });
+        const gRes = await fetch(
+          `https://graph.facebook.com/v21.0/${encodeURIComponent(row.external_id)}/comments`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: replyText, access_token: token }),
+          },
+        );
+        const json = safeJson<any>(await gRes.text(), {});
+        if (!gRes.ok) {
+          await database.from('marketing_comments').update({ status: 'failed', updated_at: nowIso() }).eq('id', row.id);
+          return res.status(502).json({ ok: false, error: json?.error?.message || `Facebook ${gRes.status}` });
+        }
+        sent = true;
+        detail = 'facebook';
+      } else if (row.platform === 'instagram') {
+        if (!token) return res.status(503).json({ ok: false, error: 'META_PAGE_ACCESS_TOKEN not configured' });
+        const gRes = await fetch(
+          `https://graph.facebook.com/v21.0/${encodeURIComponent(row.external_id)}/replies`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: replyText, access_token: token }),
+          },
+        );
+        const json = safeJson<any>(await gRes.text(), {});
+        if (!gRes.ok) {
+          await database.from('marketing_comments').update({ status: 'failed', updated_at: nowIso() }).eq('id', row.id);
+          return res.status(502).json({ ok: false, error: json?.error?.message || `Instagram ${gRes.status}` });
+        }
+        sent = true;
+        detail = 'instagram';
+      } else {
+        return res.status(501).json({
+          ok: false,
+          error: `${row.platform} replies need platform API approval/tokens — use the draft manually on the post.`,
+          draft: replyText,
+        });
+      }
+
+      if (sent) {
+        await database
+          .from('marketing_comments')
+          .update({ reply_text: replyText, status: 'sent', updated_at: nowIso() })
+          .eq('id', row.id);
+      }
+      return res.json({ ok: true, sent, detail });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
+  router.patch('/comments/:id', requireOps, async (req: Request, res: Response) => {
+    try {
+      const database = sb();
+      if (!database) return res.status(503).json({ ok: false, error: 'Supabase not configured' });
+      const patch: any = { updated_at: nowIso() };
+      if (req.body?.status && ['new', 'drafted', 'sent', 'dismissed', 'failed'].includes(String(req.body.status))) {
+        patch.status = String(req.body.status);
+      }
+      if (req.body?.replyText !== undefined) patch.reply_text = String(req.body.replyText).slice(0, 1000);
+      const { data, error } = await database
+        .from('marketing_comments')
+        .update(patch)
+        .eq('id', String(req.params.id))
+        .select()
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return res.json({ ok: true, comment: data });
     } catch (err: any) {
       return res.status(500).json({ ok: false, error: err?.message || String(err) });
     }
@@ -909,7 +1457,9 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
     if (name === 'scout_leads') {
       const items = await runApify(String(args?.actorId || ''), args?.input || {});
       const limit = Math.min(50, Math.max(1, toInt(args?.limit, 20)));
-      const signals = items.slice(0, limit).map((item) => mapApifyItem(item, env('APIFY_ACTOR_ID', 'apify/facebook-posts-scraper')));
+      const signals = items.slice(0, limit).map((item) =>
+        mapApifyItem(item, `apify:${String(args?.actorId || env('APIFY_ACTOR_ID', 'apify/facebook-posts-scraper'))}`),
+      );
       let scored: ScoredSignal[] = [];
       try {
         scored = await scoreSignals(deps, signals, DEFAULT_ICP);
@@ -1155,4 +1705,45 @@ export function createMarketingRouter(deps: MarketingDeps): Router {
   });
 
   return router;
+}
+
+/**
+ * Public track-link redirect: GET /r/:slug
+ * Counts the click, then 302s to the link destination with ?ref=<slug>
+ * attribution so landing pages / sign-up capture can credit the campaign.
+ */
+export function createTrackRedirectHandler(getSupabase: () => any) {
+  return async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug || '').trim().toLowerCase();
+    let destination = '/';
+    const database = getSupabase();
+    if (database && /^[a-z0-9][a-z0-9-]{2,50}$/.test(slug)) {
+      try {
+        const { data } = await database
+          .from('marketing_track_links')
+          .select('*')
+          .eq('slug', slug)
+          .maybeSingle();
+        if (data) {
+          destination = String(data.destination || '/');
+          void database
+            .from('marketing_track_links')
+            .update({ clicks: toInt(data.clicks, 0) + 1, last_click_at: nowIso(), updated_at: nowIso() })
+            .eq('slug', slug)
+            .then(() => undefined)
+            .catch(() => undefined);
+          const joiner = destination.includes('?') ? '&' : '?';
+          const attributed = destination.startsWith('http://') || destination.startsWith('https://')
+            ? `${destination}${joiner}ref=${encodeURIComponent(slug)}`
+            : `${destination}${joiner}ref=${encodeURIComponent(slug)}`;
+          return res.redirect(302, attributed);
+        }
+      } catch {
+        // Fall through to home; tracking must never break the redirect.
+      }
+    }
+    const joiner = destination.includes('?') ? '&' : '?';
+    const withRef = /^[a-z0-9][a-z0-9-]{2,50}$/.test(slug) ? `${destination}${joiner}ref=${encodeURIComponent(slug)}` : destination;
+    return res.redirect(302, withRef);
+  };
 }

@@ -168,7 +168,7 @@ export const MemoryTestComponent: React.FC<MemoryTestComponentProps> = ({
           <span>{revealed ? 'Continue' : 'Check Answer'}</span>
         </button>
       </div>
-      {revealed && isSpot && !isCorrect && (
+      {revealed && isSpot && score === 0 && (
         <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
           <X className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{test.explanation || 'The correct answer was not selected. Review the concept and retry.'}</span>

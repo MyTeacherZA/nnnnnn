@@ -692,6 +692,7 @@ export interface DimensionResult {
   percentage: number;
   label: string;
   poleLabel: string;
+  components: string[];
   description: string;
   aiInstruction: string;
 }

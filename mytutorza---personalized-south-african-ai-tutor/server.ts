@@ -30,7 +30,7 @@ import { usResearchDomainsFor, buildUsStandardsNotes, stateReferenceFilters } fr
 import { embedTexts, embedOne, voyageConfigured, voyageModel } from './serverEmbeddings';
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import * as webpush from 'web-push';
-import { createMarketingRouter } from './serverMarketing';
+import { createMarketingRouter, createTrackRedirectHandler } from './serverMarketing';
 import {
   pickFiles as pickCapsFiles,
   matchSubject as capsMatchSubject,
@@ -110,7 +110,7 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.paddle.com https://checkout.paddle.com https://www.paypal.com https://www.paypalobjects.com",
+      "script-src 'self' https://cdn.paddle.com https://checkout.paddle.com https://www.paypal.com https://www.paypalobjects.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
       "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
       "img-src 'self' data: blob: https:",
@@ -7818,13 +7818,71 @@ app.use(
   }),
 );
 
+// Public tracked landing links: /r/<slug> -> click counted -> destination+?ref=
+app.get('/r/:slug', createTrackRedirectHandler(getServiceSupabaseClient));
+
 // Separate operations console (plain HTML/JS, no build, outside the SPA).
 app.use('/ops', express.static(path.join(process.cwd(), 'ops'), { index: 'index.html', maxAge: 0 }));
 
 // ---------------------------------------------------------------------
 // PUSH NOTIFICATIONS (Web Push — PWA)
-// In-memory subscription store; swap for a durable table when scaling.
+// Durable store: `push_subscriptions` table (supabase/push_subscriptions.sql)
+// so subscriptions survive redeploys/restarts. The in-memory Map remains as
+// the fallback when Supabase (or the table) is unavailable.
 // ---------------------------------------------------------------------
+type PushEntry = { subscription: any; userEmail: string | null; createdAt: number };
+
+async function listPushSubscriptions(): Promise<PushEntry[]> {
+  const client = getServiceSupabaseClient();
+  if (client) {
+    try {
+      const { data, error } = await client.from('push_subscriptions').select('*');
+      if (!error && Array.isArray(data) && data.length) {
+        return data.map((r: any) => ({
+          subscription: r.subscription,
+          userEmail: r.user_email || null,
+          createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+        }));
+      }
+      if (!error && Array.isArray(data)) return [];
+    } catch {
+      // Table missing (SQL not run yet) — fall through to the in-memory map.
+    }
+  }
+  return Array.from(pushSubscriptions.values());
+}
+
+async function upsertPushSubscription(key: string, entry: PushEntry): Promise<void> {
+  pushSubscriptions.set(key, entry);
+  const client = getServiceSupabaseClient();
+  if (!client) return;
+  try {
+    const { error } = await client.from('push_subscriptions').upsert(
+      {
+        endpoint: key,
+        subscription: entry.subscription,
+        user_email: entry.userEmail,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'endpoint' },
+    );
+    if (error) console.warn('push_subscriptions upsert skipped:', error.message);
+  } catch {
+    // In-memory copy already stored; durable write retries on next subscribe.
+  }
+}
+
+async function deletePushSubscription(key: string): Promise<void> {
+  pushSubscriptions.delete(key);
+  const client = getServiceSupabaseClient();
+  if (!client) return;
+  try {
+    await client.from('push_subscriptions').delete().eq('endpoint', key);
+  } catch {
+    // Best-effort.
+  }
+}
+
 app.post('/api/push/subscribe', async (req: Request, res: Response) => {
   const subscription = req.body?.subscription;
   if (!subscription?.endpoint) {
@@ -7834,19 +7892,19 @@ app.post('/api/push/subscribe', async (req: Request, res: Response) => {
   if (key.length > 2048) return res.status(400).json({ error: 'Push subscription endpoint invalid' });
   const authed = await getAuthedUser(req);
   const userEmail = authed?.email || (AUTH_ENFORCED && subscriptionsConfigured() ? null : req.body?.userEmail || null);
-  pushSubscriptions.set(key, { subscription, userEmail, createdAt: Date.now() });
+  await upsertPushSubscription(key, { subscription, userEmail, createdAt: Date.now() });
   return res.json({ ok: true, endpoint: key });
 });
 
 app.post('/api/push/unsubscribe', async (req: Request, res: Response) => {
   const endpoint = req.body?.endpoint;
-  if (endpoint) pushSubscriptions.delete(String(endpoint));
+  if (endpoint) await deletePushSubscription(String(endpoint));
   return res.json({ ok: true });
 });
 
 app.get('/api/push/subscriptions', async (req: Request, res: Response) => {
   if (rejectUnlessOps(req, res)) return;
-  return res.json({ subscriptions: Array.from(pushSubscriptions.values()) });
+  return res.json({ subscriptions: await listPushSubscriptions() });
 });
 
 app.post('/api/push/send', async (req: Request, res: Response) => {
@@ -7857,7 +7915,7 @@ app.post('/api/push/send', async (req: Request, res: Response) => {
     body: String(body || 'You have a new tutoring moment waiting.'),
     url: String(url || '/'),
   });
-  const targets = Array.from(pushSubscriptions.values()).filter((entry) => {
+  const targets = (await listPushSubscriptions()).filter((entry) => {
     if (userEmail && entry.userEmail && entry.userEmail !== userEmail) return false;
     return true;
   });
@@ -7869,7 +7927,7 @@ app.post('/api/push/send', async (req: Request, res: Response) => {
       results.push({ endpoint: endpointKey, ok: true });
     } catch (err: any) {
       results.push({ endpoint: endpointKey, ok: false, error: err?.message || String(err) });
-      pushSubscriptions.delete(endpointKey);
+      await deletePushSubscription(endpointKey);
     }
   }
   return res.json({ ok: true, sent: results.length, results });
@@ -7935,8 +7993,50 @@ app.get('*', (req: Request, res: Response) => {
 // Cloud Run requires listening on 0.0.0.0 and the PORT env var (8080).
 // ---------------------------------------------------------------------
 const host = '0.0.0.0';
+/**
+ * Internal scheduler for the two cron jobs, so billing step-ups and due
+ * marketing publishes happen even without an external cron service:
+ *   - POST /api/billing/paddle/reconcile  (daily — Plan A $19.99 → $29.99)
+ *   - POST /api/marketing/publish-due     (every 15 minutes)
+ * Calls the real endpoints over loopback with the CRON_SECRET header.
+ * Disable with INTERNAL_CRONS=off (e.g. when using an external cron).
+ * Note: on Render's free tier the instance sleeps when idle — timers only
+ * fire while the process is awake; the first run after boot catches up.
+ */
+function startInternalCrons(): void {
+  if (String(process.env.INTERNAL_CRONS || 'on').trim().toLowerCase() === 'off') {
+    console.log('[cron] internal scheduler disabled (INTERNAL_CRONS=off).');
+    return;
+  }
+  const secret = String(process.env.CRON_SECRET || '').trim();
+  if (!secret) {
+    console.warn('[cron] CRON_SECRET is not set — internal scheduler DISABLED. Add CRON_SECRET in Render Environment.');
+    return;
+  }
+  const call = async (label: string, pathname: string) => {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+        method: 'POST',
+        headers: { 'x-cron-secret': secret },
+      });
+      const j: any = await r.json().catch(() => null);
+      console.log(`[cron] ${label} -> ${r.status}`, j ? JSON.stringify(j).slice(0, 160) : '');
+    } catch (e: any) {
+      console.warn(`[cron] ${label} failed:`, e?.message || e);
+    }
+  };
+  const reconcile = () => void call('paddle-reconcile', '/api/billing/paddle/reconcile');
+  const publishDue = () => void call('marketing-publish-due', '/api/marketing/publish-due');
+  setTimeout(reconcile, 120_000);
+  setInterval(reconcile, 24 * 60 * 60 * 1000);
+  setTimeout(publishDue, 60_000);
+  setInterval(publishDue, 15 * 60 * 1000);
+  console.log('[cron] internal scheduler started (paddle-reconcile daily, publish-due every 15m).');
+}
+
 const server = app.listen(port, host, () => {
   console.log(`Server listening on http://${host}:${port}`);
+  startInternalCrons();
   console.log(`Static build: ${fs.existsSync(distDir) ? distDir : 'MISSING (run bun run build)'}`);
 
   // Warm the CAPS retrieval index in the background when it is missing (fresh
