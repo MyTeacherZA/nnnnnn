@@ -310,6 +310,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [student]);
 
+  // Funnel attribution: if this learner arrived via a tracked /r/<slug> link,
+  // credit that campaign exactly once when onboarding completes (the capture
+  // endpoint upserts the lead and increments the link's conversions).
+  useEffect(() => {
+    if (!student?.onboardingComplete || !student.email) return;
+    try {
+      const raw = localStorage.getItem('mytutorza_ref');
+      if (!raw) return;
+      const { ref } = JSON.parse(raw) as { ref?: string };
+      if (!ref || !/^[a-z0-9][a-z0-9-]{2,50}$/.test(ref)) return;
+      const creditedKey = `mytutorza_ref_credited:${ref}:${student.email.toLowerCase()}`;
+      if (localStorage.getItem(creditedKey)) return;
+      localStorage.setItem(creditedKey, '1');
+      void fetch('/api/marketing/leads/capture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: student.email,
+          ref,
+          source: `landing:${ref}`,
+          consent: true,
+        }),
+      }).catch(() => {});
+    } catch {
+      // Attribution is best-effort; never block onboarding.
+    }
+  }, [student?.onboardingComplete, student?.email]);
+
   useEffect(() => {
     localStorage.setItem('mytutorza_accent', themeAccent);
     const root = document.documentElement;

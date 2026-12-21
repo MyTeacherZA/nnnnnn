@@ -63,6 +63,29 @@ const AppContent: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Tracked landing links land as /?ref=<slug>&utm_... Stash the attribution
+  // (survives the whole sign-up/onboarding journey) and strip the params so
+  // refreshes/shares don't carry them. Credited server-side at onboarding.
+  React.useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ref = String(params.get('ref') || '').trim().toLowerCase();
+      if (!ref || !/^[a-z0-9][a-z0-9-]{2,50}$/.test(ref)) return;
+      localStorage.setItem(
+        'mytutorza_ref',
+        JSON.stringify({ ref, ts: Date.now() }),
+      );
+      params.delete('ref');
+      for (const key of [...params.keys()]) {
+        if (key.startsWith('utm_')) params.delete(key);
+      }
+      const qs = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    } catch {
+      // Attribution is best-effort; never block app boot.
+    }
+  }, []);
+
   // PayPal appends ?paypal=success&subscription_id=... on return. Confirm the
   // subscription server-side so access is granted even if a webhook is delayed.
   React.useEffect(() => {

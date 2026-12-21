@@ -5798,6 +5798,36 @@ async function maybeCreditReferral(client: any, usedByProfileId: string | null |
   }
 }
 
+/**
+ * Funnel attribution to paid: when a subscription first becomes active, mark
+ * the matching CRM lead (by learner email) as won so /ops metrics show which
+ * sources/campaigns actually produce paying subscribers. Best-effort only —
+ * the marketing tables are optional and must never break billing.
+ */
+async function markLeadWonForEmail(client: any, email: string | null | undefined): Promise<void> {
+  const e = String(email || '').trim().toLowerCase();
+  if (!client || !e) return;
+  try {
+    const now = new Date().toISOString();
+    await client
+      .from('marketing_leads')
+      .update({ stage: 'won', last_touch_at: now, updated_at: now })
+      .eq('email', e);
+  } catch {
+    // Attribution is best-effort; billing must never fail because of it.
+  }
+}
+
+async function markLeadWonForProfileId(client: any, profileId: string | null | undefined): Promise<void> {
+  if (!client || !profileId) return;
+  try {
+    const { data } = await client.from('student_profiles').select('email').eq('id', profileId).maybeSingle();
+    await markLeadWonForEmail(client, data?.email);
+  } catch {
+    // Best-effort only.
+  }
+}
+
 function computeBillingAccess(row: any, enforced: boolean): BillingAccess {
   const status = String(row?.subscription_status || 'none').toLowerCase();
   const trialMs = row?.trial_expires_at ? new Date(row.trial_expires_at).getTime() : 0;
@@ -6221,6 +6251,7 @@ app.post('/api/billing/paypal/confirm', async (req: Request, res: Response) => {
 
       if ((profile?.id || j.custom_id) && String(status).toLowerCase() === 'active' && !wasActive) {
         await maybeCreditReferral(client, profile?.id || j.custom_id);
+        await markLeadWonForEmail(client, profile?.email || effectiveEmail);
       }
     }
 
@@ -6311,6 +6342,7 @@ app.post('/api/billing/paypal/webhook', async (req: Request, res: Response) => {
       const statusNow = String(status).toLowerCase();
       if (linkUid && statusNow === 'active' && !wasActive) {
         await maybeCreditReferral(supa, linkUid);
+        await markLeadWonForProfileId(supa, linkUid);
       }
     } catch (e: any) {
       console.error('Webhook DB upsert failed:', e?.message || e);
@@ -6486,6 +6518,7 @@ app.post('/api/billing/paddle/confirm', async (req: Request, res: Response) => {
 
       if ((profile?.id || custom?.userId) && mappedStatus === 'active' && !wasActive) {
         await maybeCreditReferral(client, profile?.id || custom?.userId);
+        await markLeadWonForEmail(client, profile?.email || email);
       }
     }
 
@@ -6590,6 +6623,7 @@ app.post('/api/billing/paddle/webhook', async (req: Request, res: Response) => {
       }
       if (linkUid && mappedStatus === 'active' && !wasActive) {
         await maybeCreditReferral(supa, linkUid);
+        await markLeadWonForProfileId(supa, linkUid);
       }
     } catch (e: any) {
       console.error('Paddle webhook DB upsert failed:', e?.message || e);
