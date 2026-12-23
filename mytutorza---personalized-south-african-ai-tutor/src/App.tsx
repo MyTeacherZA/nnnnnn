@@ -269,6 +269,11 @@ const AppContent: React.FC = () => {
           </p>
           <p className="text-[11px]">{copy.footerLine2}</p>
         </div>
+        <div className="max-w-7xl mx-auto px-4 mt-3 flex items-center justify-center gap-4 text-[11px]">
+          <a href="/terms" className="underline-offset-2 hover:underline">Terms of Service</a>
+          <a href="/privacy" className="underline-offset-2 hover:underline">Privacy Policy</a>
+          <a href="/refunds" className="underline-offset-2 hover:underline">Refund Policy</a>
+        </div>
       </footer>
 
       {/* Modals */}

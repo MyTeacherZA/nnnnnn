@@ -7997,6 +7997,19 @@ app.get('/api/version', (_req: Request, res: Response) => {
   res.json({ buildId: BUILD_ID });
 });
 
+// Public policy pages (Paddle website verification requires reachable
+// Terms / Privacy / Refund URLs). Served before the SPA catch-all.
+for (const page of ['terms', 'privacy', 'refunds']) {
+  app.get(`/${page}`, (_req: Request, res: Response) => {
+    const file = path.join(distDir, `${page}.html`);
+    if (fs.existsSync(file)) {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.sendFile(file);
+    }
+    return res.status(404).type('text/plain').send('Not found');
+  });
+}
+
 app.get('*', (req: Request, res: Response) => {
   // Never swallow API routes into the SPA shell.
   if (req.path.startsWith('/api/')) {
